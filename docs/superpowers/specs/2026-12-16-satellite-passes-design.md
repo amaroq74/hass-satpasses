@@ -1,6 +1,6 @@
 # Satellite Passes for Home Assistant: Design
 
-Status: awaiting approval. Items marked **(call)** were decided by the author,
+Status: approved 2026-12-16. Items marked **(call)** were decided by the author,
 not requested by the owner.
 
 ## Intent
@@ -37,7 +37,8 @@ come later, so prediction code stays separate from Home Assistant code.
 
 ## Constraints
 
-- Home Assistant 2026.12 or later **(call)**, which needs Python 3.14.2+.
+- Home Assistant 2026.10.4 or later **(call)**, on Python 3.14.2+. Lowered from
+  2026.12 during planning: the newest published test framework runs 2026.10.4.
 - Installable through HACS as a custom repository.
 - The GitHub repository may be public. Never commit the owner's coordinates;
   tests and examples use made-up locations.
