@@ -71,7 +71,7 @@ rule, for example the office speaker in the daytime and your phone at any hour.
 |---|---|---|
 | Minimum elevation | 30° | The integration's own minimum also applies |
 | Active from / until | 00:00 / 00:00 | May cross midnight. Equal times mean all day. Alerts outside these hours are dropped, not delayed |
-| Satellites | all | Names as shown in the list, or NORAD IDs |
+| Satellites | all | Names as shown in the pass list, such as `RS-44`, or NORAD IDs |
 | Actions | none | What to do. Required |
 
 In the actions you can use `{{ spoken }}`, `{{ title }}`, `{{ message }}` and any

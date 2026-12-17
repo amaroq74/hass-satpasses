@@ -60,7 +60,7 @@ conditions:
          or (active_start > active_end and (t >= active_start or t < active_end)) }}
   - condition: template
     value_template: >-
-      {% set wanted = satellites | map('string') | map('trim') | map('lower') | list %}
+      {% set wanted = satellites | map('string') | map('trim') | map('lower') | select | list %}
       {{ not wanted or trigger.event.data.satellite | lower in wanted
          or trigger.event.data.norad_id | string in wanted }}
 actions: !input actions

@@ -1,7 +1,7 @@
 """Download orbital data and keep the last good copy on disk."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -89,7 +89,10 @@ class OrbitalData:
         }
         last_success = saved.get("last_success")
         if isinstance(last_success, str):
-            parsed = dt_util.parse_datetime(last_success)
+            try:
+                parsed = dt_util.parse_datetime(last_success)
+            except ValueError:  # Well formed but impossible, such as month 13
+                parsed = None
             if parsed is not None and parsed.tzinfo is not None:
                 self.last_success = parsed
 
@@ -137,7 +140,7 @@ class OrbitalData:
         """Return whether a download is needed."""
         return (
             self.last_success is None
-            or now - self.last_success >= DOWNLOAD_INTERVAL
+            or not timedelta(0) <= now - self.last_success < DOWNLOAD_INTERVAL
             or not self._checked.issuperset(tracked)
         )
 

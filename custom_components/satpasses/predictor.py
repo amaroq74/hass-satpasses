@@ -83,8 +83,10 @@ def _predict_one(
     )
     relative = satellite - ground
 
-    # Skyfield reports a decayed orbit as NaN positions, not as an error.
-    if isnan(relative.at(timescale.from_datetime(start)).altaz()[0].degrees):
+    # Skyfield does not raise for a decayed orbit. It returns NaN positions, or
+    # finite ones with a message from SGP4.
+    now = timescale.from_datetime(start)
+    if satellite.at(now).message or isnan(relative.at(now).altaz()[0].degrees):
         return None
 
     times, events = satellite.find_events(

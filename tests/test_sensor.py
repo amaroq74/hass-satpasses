@@ -3,11 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from custom_components.satpasses.sensor import NextPassSensor
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.satpasses.const import AMSAT_URL, SATNOGS_URL
 from custom_components.satpasses.elements import parse_amsat
+from custom_components.satpasses.sensor import NextPassSensor
 
 from .conftest import DATA_AGE, NEXT_PASS, START, advance, setup_entry
 

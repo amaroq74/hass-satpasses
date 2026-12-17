@@ -1,5 +1,6 @@
 """Tests for the alert blueprint."""
 
+import asyncio
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,8 +8,12 @@ import pytest
 from homeassistant.components.automation.config import AUTOMATION_BLUEPRINT_SCHEMA
 from homeassistant.components.blueprint.models import Blueprint, DomainBlueprints
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 PATH = Path(__file__).parents[1] / "blueprints/automation/satpasses/pass_alert.yaml"
 EVENT = {
@@ -32,7 +37,7 @@ NIGHT = {"active_start": "22:00:00", "active_end": "06:00:00"}
 DAY = {"active_start": "08:00:00", "active_end": "22:00:00"}
 
 
-async def set_up_automation(hass, inputs):
+async def set_up_automation(hass, inputs, extra_actions=()):
     """Create an automation from the blueprint and return its speak calls."""
 
     def load(self, path):
@@ -63,7 +68,8 @@ async def set_up_automation(hass, inputs):
                                         "media_player_entity_id": "media_player.office",
                                         "message": "{{ spoken }}",
                                     },
-                                }
+                                },
+                                *extra_actions,
                             ],
                         },
                     }
@@ -75,6 +81,16 @@ async def set_up_automation(hass, inputs):
     return calls
 
 
+async def let_actions_run():
+    """Let the automation run until it waits for a delay.
+
+    The frozen clock stops asyncio.sleep, and async_block_till_done would wait
+    for the delay itself.
+    """
+    for _ in range(200):
+        await asyncio.sleep(0)
+
+
 @pytest.mark.parametrize(
     ("inputs", "at", "runs"),
     [
@@ -84,6 +100,8 @@ async def set_up_automation(hass, inputs):
         ({"satellites": ["rs-44 "]}, "12:00:00", True),
         ({"satellites": ["44909"]}, "12:00:00", True),
         ({"satellites": ["ISS"]}, "12:00:00", False),
+        ({"satellites": [""]}, "12:00:00", True),
+        ({"satellites": [" ", "ISS"]}, "12:00:00", False),
         (NIGHT, "21:59:59", False),
         (NIGHT, "22:00:00", True),
         (NIGHT, "03:00:00", True),
@@ -104,11 +122,18 @@ async def test_blueprint(hass, freezer, inputs, at, runs):
 
 
 async def test_two_passes_at_once_are_both_announced(hass, freezer):
+    """The second alert waits for the first one's actions, then runs."""
     freezer.move_to("2026-12-17 12:00:00+00:00")
-    calls = await set_up_automation(hass, {})
+    calls = await set_up_automation(hass, {}, [{"delay": "00:00:10"}])
     other = EVENT | {"satellite": "ISS", "norad_id": 25544, "spoken": "ISS pass"}
     hass.bus.async_fire("satpasses_pass_soon", EVENT)
     hass.bus.async_fire("satpasses_pass_soon", other)
+    await let_actions_run()
+    assert [call.data["message"] for call in calls] == [EVENT["spoken"]]
+    for second in (11, 22):
+        freezer.move_to(f"2026-12-17 12:00:{second}+00:00")
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await let_actions_run()
     await hass.async_block_till_done()
     assert [call.data["message"] for call in calls] == [EVENT["spoken"], "ISS pass"]
 

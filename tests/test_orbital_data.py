@@ -184,6 +184,7 @@ async def test_corrupt_saved_record_is_ignored(
         {"elements": None, "last_success": 5, "checked": None},
         {"elements": ["x", None], "last_success": "not a time", "checked": [[]]},
         {"last_success": "2026-12-17T00:00:00"},
+        {"last_success": "2026-13-45T00:00:00+00:00"},
     ],
 )
 async def test_damaged_store_starts_empty(hass, hass_storage, damaged):
@@ -202,3 +203,15 @@ async def test_remove_deletes_saved_data(
     assert STORE_KEY in hass_storage
     await data.async_remove()
     assert STORE_KEY not in hass_storage
+
+
+async def test_future_last_success_does_not_stop_downloads(
+    hass, aioclient_mock, amsat_text
+):
+    """A clock that was once wrong must not block downloads until that date."""
+    aioclient_mock.get(AMSAT_URL, text=amsat_text)
+    data = await loaded(hass)
+    await data.async_refresh([25544], NOW + timedelta(days=365))
+    await data.async_refresh([25544], NOW)
+    assert aioclient_mock.call_count == 2
+    assert data.last_success == NOW

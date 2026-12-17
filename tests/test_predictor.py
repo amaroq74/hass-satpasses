@@ -93,6 +93,16 @@ def test_reentered_satellite_is_reported_and_others_survive(amsat_text):
     assert len(result.passes) == 7
 
 
+def test_decay_with_finite_positions_is_unusable(amsat_text):
+    """SGP4 can report decay while still returning a position."""
+    decayed = make_element_set(
+        "DECAYED",
+        "1 25544U 98067A   26349.50000000  .00005842  00000-0  10000-1 0  9990",
+        "2 25544  51.6312 117.5429 0006924 134.8710 225.2842 16.10000000600025",
+    )
+    assert predict([decayed], STATION, START, END).unusable == {25544}
+
+
 def test_list_passes_filters_sorts_and_limits():
     ended, active = make_pass(1, -20, -5, 80), make_pass(2, -5, 5, 10.0)
     low, later = make_pass(3, 10, 20, 9.99), make_pass(4, 15, 25, 45)
