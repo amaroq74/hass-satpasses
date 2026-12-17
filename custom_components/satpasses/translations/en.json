@@ -1,8 +1,68 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a station",
+        "description": "Passes are predicted for this location.",
+        "data": {
+          "name": "Name",
+          "location": "Location",
+          "altitude": "Altitude",
+          "satellites": "Satellites",
+          "min_elevation": "Minimum elevation",
+          "pass_count": "Number of passes",
+          "lead_time": "Alert lead time"
+        },
+        "data_description": {
+          "altitude": "Height of the station above sea level.",
+          "satellites": "Choose from the list, or type a NORAD ID and press Enter.",
+          "min_elevation": "Passes that peak below this are not listed or announced. AOS and LOS are always given for the horizon.",
+          "pass_count": "How many upcoming passes to list.",
+          "lead_time": "How long before a pass starts its alert is sent."
+        }
+      }
+    },
+    "error": {
+      "cannot_load_satellites": "The satellite list could not be downloaded from AMSAT. You can still type NORAD IDs, or close this form and try again later.",
+      "invalid_norad_id": "NORAD IDs must be positive whole numbers, such as 25544.",
+      "no_satellites": "Choose at least one satellite."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Station settings",
+        "data": {
+          "location": "Location",
+          "altitude": "Altitude",
+          "satellites": "Satellites",
+          "min_elevation": "Minimum elevation",
+          "pass_count": "Number of passes",
+          "lead_time": "Alert lead time"
+        },
+        "data_description": {
+          "altitude": "Height of the station above sea level.",
+          "satellites": "Choose from the list, or type a NORAD ID and press Enter.",
+          "min_elevation": "Passes that peak below this are not listed or announced. AOS and LOS are always given for the horizon.",
+          "pass_count": "How many upcoming passes to list.",
+          "lead_time": "How long before a pass starts its alert is sent."
+        }
+      }
+    },
+    "error": {
+      "cannot_load_satellites": "The satellite list could not be downloaded from AMSAT. You can still type NORAD IDs, or close this form and try again later.",
+      "invalid_norad_id": "NORAD IDs must be positive whole numbers, such as 25544.",
+      "no_satellites": "Choose at least one satellite."
+    }
+  },
   "entity": {
     "sensor": {
-      "next_pass": { "name": "Next pass" },
-      "data_age": { "name": "Orbital data age" }
+      "next_pass": {
+        "name": "Next pass"
+      },
+      "data_age": {
+        "name": "Orbital data age"
+      }
     }
   },
   "issues": {
