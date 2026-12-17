@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 DOMAIN = "satpasses"
+EVENT_PASS_SOON = "satpasses_pass_soon"
 
 CONF_LOCATION = "location"
 CONF_ALTITUDE = "altitude"
