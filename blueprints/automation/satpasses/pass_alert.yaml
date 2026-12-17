@@ -1,0 +1,66 @@
+blueprint:
+  name: Satellite pass alert
+  description: Run actions, such as a speaker announcement, shortly before a satellite pass.
+  domain: automation
+  source_url: https://github.com/amaroq74/hass-satpasses/blob/main/blueprints/automation/satpasses/pass_alert.yaml
+  homeassistant:
+    min_version: 2026.10.4
+  input:
+    min_elevation:
+      name: Minimum elevation
+      description: Skip passes that peak below this. The integration's own minimum also applies.
+      default: 30
+      selector:
+        number: {min: 0, max: 90, unit_of_measurement: "°"}
+    active_start:
+      name: Active from
+      default: "00:00:00"
+      selector:
+        time:
+    active_end:
+      name: Active until
+      description: May be past midnight. Set both times the same for all day.
+      default: "00:00:00"
+      selector:
+        time:
+    satellites:
+      name: Satellites
+      description: Names as shown in the pass list, or NORAD IDs. Leave empty for all.
+      default: []
+      selector:
+        text:
+          multiple: true
+    actions:
+      name: Actions
+      description: "Available in templates: spoken, title, message and pass."
+      selector:
+        action:
+mode: queued
+max: 10
+triggers:
+  - trigger: event
+    event_type: satpasses_pass_soon
+variables:
+  min_elevation: !input min_elevation
+  active_start: !input active_start
+  active_end: !input active_end
+  satellites: !input satellites
+  pass: "{{ trigger.event.data }}"
+  title: "{{ trigger.event.data.title }}"
+  message: "{{ trigger.event.data.message }}"
+  spoken: "{{ trigger.event.data.spoken }}"
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.max_elevation >= min_elevation }}"
+  - condition: template
+    value_template: >-
+      {% set t = now().strftime('%H:%M:%S') %}
+      {{ active_start == active_end
+         or (active_start < active_end and active_start <= t < active_end)
+         or (active_start > active_end and (t >= active_start or t < active_end)) }}
+  - condition: template
+    value_template: >-
+      {% set wanted = satellites | map('string') | map('trim') | map('lower') | list %}
+      {{ not wanted or trigger.event.data.satellite | lower in wanted
+         or trigger.event.data.norad_id | string in wanted }}
+actions: !input actions
