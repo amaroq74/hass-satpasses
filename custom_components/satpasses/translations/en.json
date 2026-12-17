@@ -1,0 +1,18 @@
+{
+  "entity": {
+    "sensor": {
+      "next_pass": { "name": "Next pass" },
+      "data_age": { "name": "Orbital data age" }
+    }
+  },
+  "issues": {
+    "no_data": {
+      "title": "No orbital data for satellite {satellite}",
+      "description": "Neither AMSAT nor SatNOGS DB has usable orbital data for {satellite}, so its passes are not listed. The satellite may be very new or may have re-entered. Your other satellites are not affected.\n\nThis message disappears when data becomes available. If the satellite is gone, remove it in the Satellite Passes options."
+    },
+    "old_data": {
+      "title": "Orbital data for {satellite} is out of date",
+      "description": "The newest orbital data for {satellite} is more than 14 days old. Its passes are still listed and announced, but the times may be wrong.\n\nThis message disappears when newer data is downloaded. If it stays, check that Home Assistant can reach the internet."
+    }
+  }
+}

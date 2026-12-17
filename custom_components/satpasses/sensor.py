@@ -1,0 +1,86 @@
+"""Sensors for upcoming passes and the age of the orbital data."""
+
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+from .coordinator import SatPassesConfigEntry, SatPassesCoordinator, pass_as_dict
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: SatPassesConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the sensors of one station."""
+    async_add_entities(
+        [NextPassSensor(entry.runtime_data), DataAgeSensor(entry.runtime_data)]
+    )
+
+
+class _SatPassesSensor(CoordinatorEntity[SatPassesCoordinator], SensorEntity):
+    """Common parts of both sensors."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: SatPassesCoordinator) -> None:
+        """Attach the sensor to its station's device."""
+        super().__init__(coordinator)
+        entry = coordinator.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_{self._attr_translation_key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def available(self) -> bool:
+        """Return whether any tracked satellite has usable data."""
+        return super().available and self.coordinator.has_data
+
+
+class NextPassSensor(_SatPassesSensor):
+    """AOS of the next pass, with the pass list as an attribute."""
+
+    _attr_translation_key = "next_pass"
+    _unrecorded_attributes = frozenset({"passes"})
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the soonest AOS still to come."""
+        now = dt_util.utcnow()
+        return next(
+            (item.aos for item in self.coordinator.listed(now) if item.aos > now), None
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the pass list, including any pass in progress."""
+        return {
+            "passes": [
+                pass_as_dict(item) for item in self.coordinator.listed(dt_util.utcnow())
+            ],
+            "min_elevation": self.coordinator.min_elevation,
+        }
+
+
+class DataAgeSensor(_SatPassesSensor):
+    """Epoch of the oldest element set in use."""
+
+    _attr_translation_key = "data_age"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the oldest epoch."""
+        return self.coordinator.oldest_epoch

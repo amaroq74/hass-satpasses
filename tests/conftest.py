@@ -1,8 +1,23 @@
-"""Shared fixtures."""
+"""Shared fixtures and helpers."""
 
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+from sgp4.io import fix_checksum
+
+from custom_components.satpasses.const import AMSAT_URL, DOMAIN, SATNOGS_URL
+
+START = "2026-12-17 00:00:00+00:00"
+NEXT_PASS = "sensor.satellite_passes_next_pass"
+DATA_AGE = "sensor.satellite_passes_orbital_data_age"
 
 
 @pytest.fixture(autouse=True)
@@ -14,3 +29,50 @@ def _custom_integrations(enable_custom_integrations):
 def amsat_text() -> str:
     """Return a recorded AMSAT download."""
     return (Path(__file__).parent / "fixtures" / "nasabare.txt").read_text()
+
+
+@pytest.fixture
+def mock_feeds(aioclient_mock, amsat_text):
+    """Serve the recorded AMSAT download, and no data from SatNOGS."""
+    aioclient_mock.get(AMSAT_URL, text=amsat_text)
+    aioclient_mock.get(SATNOGS_URL, json=[])
+    return aioclient_mock
+
+
+def make_entry(**options: Any) -> MockConfigEntry:
+    """Return a config entry for a made-up station."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Satellite Passes",
+        data={},
+        options={
+            "location": {"latitude": 40.0, "longitude": -100.0},
+            "altitude": 500.0,
+            "satellites": [25544, 44909],
+            "min_elevation": 10.0,
+            "pass_count": 10,
+            "lead_time": 10,
+            **options,
+        },
+    )
+
+
+async def setup_entry(hass: HomeAssistant, **options: Any) -> MockConfigEntry:
+    """Add and set up a config entry."""
+    entry = make_entry(**options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def advance(hass: HomeAssistant, freezer, moment: str | datetime) -> None:
+    """Move the clock and run every timer that is due."""
+    freezer.move_to(moment)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def renumber(line: str, norad_id: int) -> str:
+    """Return an element line changed to belong to another satellite."""
+    return fix_checksum(f"{line[:2]}{norad_id:05d}{line[7:68]}")
