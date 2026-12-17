@@ -6,7 +6,7 @@ not requested by the owner.
 ## Intent
 
 A Home Assistant custom integration that lists the next N amateur satellite
-passes over the owner's station and sends an alert before the good ones. The
+passes over the owner's station and announces them shortly before they start. The
 owner is a licensed amateur operator who already uses Gpredict. Understood
 purpose: see at a glance in Home Assistant which passes are worth working, and
 be told before they start.
@@ -18,7 +18,9 @@ be told before they start.
 - Configurable number of passes to list.
 - Each pass shows satellite, AOS, LOS and maximum elevation.
 - AOS and LOS are always at the 0° horizon, whatever the elevation setting.
-- Built-in notifications: one alert per pass, before AOS.
+- One alert per pass, before AOS, delivered by Home Assistant automations so it
+  can go anywhere, such as a single Google speaker. A ready-made blueprint means
+  the owner fills in a form instead of writing an automation.
 - Everything is configured in the Home Assistant interface, with no YAML.
 
 ## Non-goals for this version
@@ -54,6 +56,15 @@ come later, so prediction code stays separate from Home Assistant code.
    needs an API key, has request limits, sends the station location to a third
    party, and fails when the service does.
 
+For delivering alerts:
+
+1. **Event plus automation blueprint (chosen by the owner).** The integration
+   decides when; automations decide what to do. Reaches any device and allows
+   several rules. Needs a one-time blueprint import and an automation.
+2. **Built-in notification targets (first design, replaced).** Less setup, but
+   only reaches `notify` entities. Google speakers are media players that need
+   a text-to-speech action, so they could not be targeted.
+
 ## Behaviour
 
 ### Setup and options
@@ -68,11 +79,7 @@ the same settings; changes take effect without restarting Home Assistant.
 | Satellites | none | At least one. Searchable multi-select of names from the AMSAT feed; NORAD IDs can also be typed in |
 | Minimum elevation | 10° | 0 to 90. Compared with the pass's peak |
 | Number of passes | 10 | 1 to 50 |
-| Notification targets | none | Zero or more `notify` entities. None means notifications are off |
-| Lead time | 10 min | 1 to 120 |
-| Notification minimum elevation | 30° | 0 to 90. The higher of this and the list minimum applies |
-| Active hours | off | Optional start and end in Home Assistant local time; may cross midnight |
-| Notify for satellites | all tracked | Optional subset of tracked satellites |
+| Alert lead time | 10 min | 1 to 120; shared by all automations |
 
 Satellites are stored by NORAD ID; names are for display. If the feeds cannot
 be reached during setup, the form explains this and still accepts typed NORAD
@@ -107,27 +114,42 @@ State changes at each AOS and LOS by timer, not by polling. Predictions are
 recalculated after a data download, a settings change, startup, and at least
 every 6 hours **(call)**.
 
-### Notifications
+### Alerts
 
-- One alert per qualifying pass, at AOS minus lead time. None at AOS.
-- Eligibility is judged on every predicted pass, not just the N listed.
-- Active hours are tested against the time the alert would be sent. Alerts
-  outside them are dropped, not delayed.
-- Sent with `notify.send_message` to the chosen entities. Verified in Home
-  Assistant 2026.12.2: the phone app provides `notify` entities with titles.
+The integration fires the Home Assistant event `satpasses_pass_soon` once per
+pass, at AOS minus lead time. There is no event at AOS.
+
+- It fires for every predicted pass at or above the list's minimum elevation,
+  not just the N listed. Automations narrow this down.
 - If Home Assistant starts, or the settings change, inside a pass's lead
-  window, send the alert at once with the actual minutes remaining. Never
-  send after AOS.
-- Never alert twice for one pass, including across restarts and small AOS
+  window, fire at once with the actual minutes remaining. Never fire after AOS.
+- After a restart, wait until Home Assistant has fully started, so automations
+  and the devices they use are ready.
+- Never fire twice for one pass, including across restarts and small AOS
   shifts from new orbital data. Two predictions are the same pass when the
-  NORAD ID matches and their AOS to LOS intervals overlap. Remember sent
+  NORAD ID matches and their AOS to LOS intervals overlap. Remember fired
   passes on disk until LOS.
-- A failure on one target is logged and does not stop the others. No retry.
 
-Message, with times in Home Assistant's local timezone:
+Event data: every field of a listed pass, plus `station` (the entry's name),
+`minutes`, and ready-made text with times in Home Assistant's local timezone:
 
-    Title: RS-44 in 10 min
-    Body:  AOS 18:04 (az 212°), max 47°, LOS 18:25 (az 48°)
+    title:   RS-44 in 10 min
+    message: AOS 18:04 (az 212°), max 47°, LOS 18:25 (az 48°)
+    spoken:  RS-44 pass in 10 minutes, rising in the southwest, maximum
+             elevation 47 degrees.
+
+### Blueprint
+
+`blueprints/automation/satpasses/pass_alert.yaml`, imported once from a README
+link. HACS does not install blueprints. One automation per rule, for example
+the office speaker in the daytime and a phone at any hour.
+
+| Input | Default | Rules |
+|---|---|---|
+| Minimum elevation | 30° | Compared with the whole-degree value shown **(call)** |
+| Active from / until | 00:00 / 00:00 | Local time; may cross midnight; equal times mean all day. Alerts outside are dropped, not delayed |
+| Satellites | all | Names (any letter case) or NORAD IDs |
+| Actions | none, required | Any actions; `title`, `message`, `spoken` and `pass` are available |
 
 ### Orbital data
 
@@ -167,10 +189,11 @@ that can be understood and tested separately:
   data so nothing else is downloaded.
 - **Orbital data:** fetch, parse, merge, save.
 - **Home Assistant layer:** config and options flow, coordinator, sensors,
-  notification scheduling, repairs, diagnostics with location redacted.
+  alert events, repairs, diagnostics with location redacted.
 
 Also in the repository: `hacs.json`, README with install steps and a
-ready-to-paste Markdown table card, English strings, GPLv3 license **(call,
+ready-to-paste Markdown table card and speaker and phone alert examples, the
+blueprint, English strings, GPLv3 license **(call,
 matching the owner's esphome-rotator-controller)**,
 and GitHub Actions for tests, lint, hassfest and HACS validation.
 
@@ -193,12 +216,13 @@ network.
   saved data, older-epoch rejection.
 - **Home Assistant layer:** setup and options, sensor changes at AOS and LOS,
   repairs appearing and clearing.
-- **Notifications:** lead time, elevation, satellite subset, active hours
-  across midnight, restart inside the lead window, no duplicates after new
-  orbital data, one failing target.
+- **Alerts:** lead time, elevation, restart inside the lead window, waiting for
+  startup, no duplicates after reload or new orbital data, text content.
+- **Blueprint:** elevation, satellites by name and ID, active hours across
+  midnight, and an action receiving the spoken text.
 
 Final check by the owner: compare a day of passes with Gpredict, and receive
-one real alert on a phone.
+one real alert on the Google speaker.
 
 ## Left to the builder
 

@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Home Assistant integration that lists the next N amateur satellite passes above a chosen peak elevation and sends one alert before each good one.
+**Goal:** A Home Assistant integration that lists the next N amateur satellite passes above a chosen peak elevation and fires one event before each, with a blueprint that turns those events into speaker or phone alerts.
 
-**Architecture:** Pure Python modules parse orbital data, predict passes and decide alerts. A thin Home Assistant layer fetches and stores data, runs predictions in the executor through a coordinator, and exposes sensors, forms, repairs and notifications.
+**Architecture:** Pure Python modules parse orbital data, predict passes and decide which alerts are due. A thin Home Assistant layer fetches and stores data, runs predictions in the executor through a coordinator, and exposes sensors, forms, repairs and a pass-soon event. Delivery is left to automations.
 
 **Tech Stack:** Python 3.14, Home Assistant, Skyfield 1.55 (brings sgp4), `probatio` (HA's validation library; not voluptuous), pytest-homeassistant-custom-component 0.13.375, ruff.
 
@@ -27,9 +27,9 @@
 
 1. **Re-entered satellite:** Skyfield returns no events and no error. Expect a "no usable data" repair, not a silent absence. (Task 2, Task 4)
 2. **AMSAT returns a web page or empty body with HTTP 200:** treat as a failed download and keep the saved data. (Task 1, Task 3)
-3. **Notification target without title support:** HA drops the title, which holds the satellite name. Expect the name in the body instead. (Task 6)
-4. **Home Assistant starts inside a lead window before the phone app has loaded:** wait until HA has started, then send. (Task 6)
-5. **Satellite removed from tracking but still in the "notify for" subset:** it must be pruned, and an emptied subset means all tracked. (Task 5)
+3. **Two passes due together:** both must be announced, not the second dropped while the first is speaking. (Task 7)
+4. **Home Assistant starts inside a lead window:** wait until HA has started, so automations and speakers are ready, then fire. (Task 6)
+5. **Damaged saved data:** a corrupt stored record must not stop the integration from loading. (Task 3, Task 6)
 
 ## File Structure
 
@@ -42,8 +42,10 @@
 | `coordinator.py`, `__init__.py` | Refresh cycle, timers, repairs; entry lifecycle |
 | `sensor.py`, `diagnostics.py` | Entities; redacted diagnostics |
 | `config_flow.py`, `translations/en.json` | Setup and options forms; all user-facing text |
-| `alerts.py` | Pure alert decisions and message text |
-| `notifier.py` | Timing, sending and remembering alerts |
+| `alerts.py` | Pure alert decisions and text |
+| `notifier.py` | Timing, firing and remembering pass-soon events |
+
+The blueprint is `blueprints/automation/satpasses/pass_alert.yaml`.
 
 Tests mirror these as `tests/test_<module>.py`. Fixtures live in `tests/conftest.py` and `tests/fixtures/nasabare.txt`.
 
@@ -65,7 +67,7 @@ Development setup, once: `python3.14 -m venv .venv && .venv/bin/pip install -r r
   - `parse_amsat(text: str) -> dict[int, ElementSet]`
   - `parse_satnogs(records: list[dict[str, Any]], norad_id: int) -> ElementSet | None`
   - `merge(saved: dict[int, ElementSet], incoming: dict[int, ElementSet], *, prefer_incoming_name: bool) -> dict[int, ElementSet]`
-- Produces, in `const.py`: `DOMAIN = "satpasses"`; option keys `CONF_LOCATION="location"`, `CONF_ALTITUDE="altitude"`, `CONF_SATELLITES="satellites"`, `CONF_MIN_ELEVATION="min_elevation"`, `CONF_PASS_COUNT="pass_count"`, `CONF_NOTIFY_TARGETS="notify_targets"`, `CONF_LEAD_TIME="lead_time"`, `CONF_NOTIFY_MIN_ELEVATION="notify_min_elevation"`, `CONF_ACTIVE_START="active_start"`, `CONF_ACTIVE_END="active_end"`, `CONF_NOTIFY_SATELLITES="notify_satellites"`; defaults 10°, 10 passes, 10 min, 30°; `AMSAT_URL`, `SATNOGS_URL` (base `https://db.satnogs.org/api/tle/`); `LOOK_AHEAD = timedelta(days=7)`, `LOOK_BACK = timedelta(hours=12)`, `DOWNLOAD_INTERVAL = timedelta(days=1)`, `UPDATE_INTERVAL = timedelta(hours=1)`, `MAX_ELEMENT_AGE = timedelta(days=14)`
+- Produces, in `const.py`: `DOMAIN = "satpasses"`; option keys `CONF_LOCATION="location"`, `CONF_ALTITUDE="altitude"`, `CONF_SATELLITES="satellites"`, `CONF_MIN_ELEVATION="min_elevation"`, `CONF_PASS_COUNT="pass_count"`, `CONF_LEAD_TIME="lead_time"`; defaults 10°, 10 passes, 10 min; `AMSAT_URL`, `SATNOGS_URL` (base `https://db.satnogs.org/api/tle/`); `LOOK_AHEAD = timedelta(days=7)`, `LOOK_BACK = timedelta(hours=12)`, `DOWNLOAD_INTERVAL = timedelta(days=1)`, `UPDATE_INTERVAL = timedelta(hours=1)`, `MAX_ELEMENT_AGE = timedelta(days=14)`
 
 - [ ] **Step 1: Create the skeleton**
 
@@ -254,10 +256,11 @@ def test_list_passes_filters_sorts_and_limits():
 **Interfaces:**
 - Consumes: `OrbitalData`, `predict`, `list_passes`, `Station`, `Pass`
 - Produces:
-  - Entry shape: `title` is the name, `data == {}`, everything else in `options`: `location` as `{"latitude", "longitude"}`, `altitude` float, `satellites` and `notify_satellites` as `list[int]`, `notify_targets` as `list[str]`, `active_start`/`active_end` as `"HH:MM:SS"` or absent, `pass_count` and `lead_time` int, elevations float
+  - Entry shape: `title` is the name, `data == {}`, everything else in `options`: `location` as `{"latitude", "longitude"}`, `altitude` float, `satellites` as `list[int]`, `pass_count` and `lead_time` int, `min_elevation` float
+  - `pass_as_dict(item: Pass) -> dict[str, Any]` in `coordinator.py`: the nine keys listed in `test_next_pass_state`, times as ISO 8601 UTC strings, angles as whole degrees, duration in whole seconds
   - `type SatPassesConfigEntry = ConfigEntry[SatPassesCoordinator]`
   - `class SatPassesCoordinator(DataUpdateCoordinator[Prediction])` with `orbital_data: OrbitalData`, `tracked: list[int]`, `listed(now: datetime) -> list[Pass]`, `oldest_epoch: datetime | None`, `has_data: bool` (at least one tracked satellite has usable elements)
-  - `conftest.py`: `make_entry(**options) -> MockConfigEntry` (station 40/-100/500, satellites `[25544, 44909]`, defaults otherwise, no targets), and `mock_feeds` (AMSAT serves the fixture; SatNOGS returns `[]`)
+  - `conftest.py`: `make_entry(**options) -> MockConfigEntry` (station 40/-100/500, satellites `[25544, 44909]`, defaults otherwise), and `mock_feeds` (AMSAT serves the fixture; SatNOGS returns `[]`)
 
 - [ ] **Step 1: Write the failing tests.** Freeze time at `2026-12-17 00:00:00+00:00` with `freezer`; advance with `freezer.move_to` and `async_fire_time_changed`.
   - `test_next_pass_state`: `sensor.satellite_passes_next_pass` is within 5 s of `01:07:40`; `min_elevation` attribute is 10; `passes` has 10 rows, all with `max_elevation >= 10`; the first row's keys are exactly `satellite, norad_id, aos, los, max_elevation, max_elevation_time, duration, aos_azimuth, los_azimuth`; its `max_elevation == 17`, `aos_azimuth` is an int, and `aos` parses as UTC.
@@ -270,7 +273,7 @@ def test_list_passes_filters_sorts_and_limits():
   - `test_old_elements_raise_repair_but_passes_continue`: time frozen 15 days after the epoch; `old_data_<entry_id>_25544` exists and `passes` is not empty.
   - `test_no_data_at_all_is_unavailable_then_recovers`: both feeds return 500, then recover an hour later.
   - `test_unload_clears_timers_and_issues` and `test_remove_deletes_saved_data`.
-  - `test_diagnostics_hide_location`: output contains none of `40.0`, `-100.0`, the notify target names or any azimuth, and does include satellite epochs, `last_success` and the number of passes. (Pass times and angles reveal the station, so the list is left out.)
+  - `test_diagnostics_hide_location`: output contains none of `40.0`, `-100.0` or any azimuth, and does include satellite epochs, `last_success` and the number of passes. (Pass times and angles reveal the station, so the list is left out.)
 - [ ] **Step 2: Run** `.venv/bin/pytest tests/test_init.py tests/test_sensor.py tests/test_diagnostics.py -v`. Expected: setup failures.
 - [ ] **Step 3: Implement.** `update_interval=UPDATE_INTERVAL`; every update calls `async_refresh`, then `predict(now, now + LOOK_AHEAD)` in the executor, then syncs repairs. This hourly recalculation satisfies the spec's "at least every 6 hours". After each update, and at each boundary, use `async_track_point_in_utc_time` for the next AOS or LOS among passes at or above the minimum elevation, then call `async_update_listeners()`. Do not raise `UpdateFailed` when data is missing; use `has_data` for sensor availability. Entities use `_attr_has_entity_name`, translation keys `next_pass` and `data_age`, unique IDs `<entry_id>_<key>`, and one service-type device per entry. Issues are `is_fixable=False`, severity warning, translation keys `no_data` and `old_data`, with the satellite name (or NORAD ID) as a placeholder.
 - [ ] **Step 4: Run all tests.** Expected: all pass, with no blocking-call warnings in the log. Run ruff.
@@ -287,26 +290,23 @@ def test_list_passes_filters_sorts_and_limits():
 
 **Interfaces:**
 - Consumes: option keys and entry shape (Task 4), `fetch_amsat`, `coordinator.orbital_data.elements`
-- Produces: `SatPassesConfigFlow` with steps `user` then `notifications`; `SatPassesOptionsFlow(OptionsFlowWithReload)` with steps `init` then `notifications`; `parse_satellites(values: list[str]) -> list[int]` (raises `ValueError`; removes duplicates, keeps order)
+- Produces: `SatPassesConfigFlow` with the single step `user`; `SatPassesOptionsFlow(OptionsFlowWithReload)` with the single step `init` (no name field); `parse_satellites(values: list[str]) -> list[int]` (raises `ValueError`; removes duplicates, keeps order)
 
 - [ ] **Step 1: Write the failing tests**
   - `test_full_setup`: satellites `["44909", "25544"]`; the entry matches Task 4's shape with integer IDs, name as title, and location defaulting to `hass.config`.
   - `test_satellite_choices_come_from_amsat`: options include `{"value": "44909", "label": "RS-44 (44909)"}`, sorted by name.
   - `test_feed_down_still_allows_typed_ids`: AMSAT 500; the form shows base error `cannot_load_satellites`, and submitting `["25544"]` continues.
   - `test_invalid_satellites`: parametrize `["abc"]`, `["0"]`, `["-5"]` to `invalid_norad_id` and `[]` to `no_satellites`, reported on the `satellites` field; a corrected submission then succeeds.
-  - `test_active_hours_rules`: only one of start/end gives `active_hours_incomplete`; equal times give `active_hours_equal`; `22:00:00` to `06:00:00` is accepted; both empty means off.
   - `test_options_are_prefilled_and_reload`: changing the minimum to 45 reloads the entry and the sensor's `min_elevation` becomes 45.
-  - `test_optional_settings_can_be_cleared`: clearing targets and active hours removes them.
-  - `test_untracked_satellite_is_pruned_from_notify_subset`: tracked `[25544, 44909]` with subset `[44909]`; dropping 44909 stores an empty subset.
   - `test_every_error_and_field_has_text`: each error key and field above exists in `en.json`.
 - [ ] **Step 2: Run** `.venv/bin/pytest tests/test_config_flow.py -v`. Expected: failures, no flow handler.
-- [ ] **Step 3: Implement.** Selectors: `LocationSelector`, `NumberSelector` with the spec's ranges (altitude in metres, unrestricted sign), `SelectSelector(multiple=True, custom_value=True, mode=DROPDOWN)`, `EntitySelector(domain="notify", multiple=True)`, `TimeSelector`. Use `suggested_value`, not `default`, for clearable fields. Convert NumberSelector floats to int for count and lead time. The "notify for" choices are only the satellites picked in the first step; help text says empty means all. Options use saved elements for names when the feed is down. Use `probatio.Schema`.
+- [ ] **Step 3: Implement.** Selectors: `LocationSelector`, `NumberSelector` with the spec's ranges (altitude in metres, unrestricted sign), `SelectSelector(multiple=True, custom_value=True, mode=DROPDOWN)`. Convert NumberSelector floats to int for count and lead time. Options use saved elements for names when the feed is down. Use `probatio.Schema`.
 - [ ] **Step 4: Run all tests.** Expected: all pass. Run ruff.
 - [ ] **Step 5: Commit** `feat: add setup and options forms`
 
 ---
 
-### Task 6: Notifications
+### Task 6: Pass-soon events
 
 **Files:**
 - Create: `custom_components/satpasses/{alerts.py,notifier.py}`
@@ -314,63 +314,173 @@ def test_list_passes_filters_sorts_and_limits():
 - Test: `tests/test_alerts.py`, `tests/test_notifier.py`
 
 **Interfaces:**
-- Consumes: `Pass`, `SatPassesCoordinator.data.passes`
+- Consumes: `Pass`, `pass_as_dict` (Task 4), `SatPassesCoordinator.data.passes`
 - Produces, in `alerts.py`:
-  - `@dataclass(frozen=True, slots=True) class AlertSettings`: `lead: timedelta`, `min_elevation: float`, `satellites: frozenset[int]` (empty means all), `active_start: time | None`, `active_end: time | None`
   - `@dataclass(frozen=True, slots=True) class HandledPass`: `norad_id: int`, `aos: datetime`, `los: datetime`
-  - `pending(passes: Iterable[Pass], handled: Iterable[HandledPass], settings: AlertSettings, now: datetime) -> list[Pass]` (eligible, not handled, `aos > now`, sorted by AOS)
-  - `is_active(local: time, settings: AlertSettings) -> bool` (start included, end excluded)
-  - `message(item: Pass, now: datetime, tz: tzinfo) -> tuple[str, str]` (title, body)
+  - `pending(passes: Iterable[Pass], handled: Iterable[HandledPass], min_elevation: float, now: datetime) -> list[Pass]` (at or above the minimum, not handled, `aos > now`, sorted by AOS)
+  - `compass(azimuth: float) -> str` (eight points: "north", "northeast", ...)
+  - `alert_text(item: Pass, now: datetime, tz: tzinfo) -> dict[str, Any]` with keys `minutes: int`, `title`, `message`, `spoken`
 - Produces, in `notifier.py`: `class PassNotifier(hass, entry, coordinator)` with `async async_start() -> None`, `async_stop() -> None`, `async async_remove() -> None`
+- Produces the bus event `EVENT_PASS_SOON = "satpasses_pass_soon"` (constant in `const.py`) with data `pass_as_dict(item) | alert_text(...) | {"station": entry.title}`
 
 - [ ] **Step 1: Write the failing tests for `alerts.py`**
 
 ```python
-def test_message():
+def test_alert_text():
     # RS-44, AOS 18:04:00 az 212.4, LOS 18:25:00 az 47.6, max 47.2, now 17:54:00
-    assert message(item, now, UTC) == ("RS-44 in 10 min", "AOS 18:04 (az 212°), max 47°, LOS 18:25 (az 48°)")
+    assert alert_text(item, now, UTC) == {
+        "minutes": 10,
+        "title": "RS-44 in 10 min",
+        "message": "AOS 18:04 (az 212°), max 47°, LOS 18:25 (az 48°)",
+        "spoken": "RS-44 pass in 10 minutes, rising in the southwest, maximum elevation 47 degrees.",
+    }
 
-def test_active_hours():
-    night = settings(active_start=time(22), active_end=time(6))
-    assert [is_active(t, night) for t in (time(21, 59), time(22), time(3), time(6))] == [False, True, True, False]
-    day = settings(active_start=time(7), active_end=time(22))
-    assert [is_active(t, day) for t in (time(6, 59), time(7), time(22))] == [False, True, False]
-    assert is_active(time(3), settings())
+def test_compass():
+    assert [compass(a) for a in (0, 22.4, 22.6, 90, 212, 337.6, 359.9)] == [
+        "north", "north", "northeast", "east", "southwest", "north", "north"]
 ```
 
-  Plus `test_message_uses_actual_minutes` (4 min left gives "in 4 min"; 20 s left gives "in 1 min"), `test_message_uses_local_time` (America/Denver), `test_pending_filters` (elevation exactly at the threshold is included, below is not; subset respected; a started pass excluded), and `test_handled_matches_overlap` (same ID with AOS shifted 40 s is handled; a later pass of that ID and an overlapping pass of another ID are not).
+  Plus `test_text_uses_actual_minutes` (4 min left gives 4; 20 s left gives 1, spoken "in 1 minute,"), `test_text_uses_local_time` (America/Denver), `test_pending_filters` (elevation exactly at the minimum is included, below is not; a started pass excluded), and `test_handled_matches_overlap` (same ID with AOS shifted 40 s is handled; a later pass of that ID and an overlapping pass of another ID are not).
 
-- [ ] **Step 2: Write the failing tests for `notifier.py`.** Register fake notify entities that record `(title, message)`. Use notification minimum 15° so the first ISS/RS-44 alert is the RS-44 pass with AOS 01:07:40.
-  - `test_one_alert_at_lead_time`: nothing at 00:57:00, one at 00:57:45, still one at 01:08:00.
-  - `test_list_minimum_also_applies`: list minimum 20, notification minimum 15; no alert for the 17.49° pass.
-  - `test_alerts_are_not_limited_to_the_listed_passes`: `pass_count` 1 and lead 120; by 01:01:00 both RS-44 passes (AOS 01:07:40 and 03:00:24) have been sent.
-  - `test_outside_active_hours_is_dropped_not_delayed`: active from 01:00 UTC; nothing at 00:57:45, and nothing after the 01:00 hourly update.
-  - `test_restart_inside_lead_window_sends_late`: set up at 01:03:00; title is "RS-44 in 5 min".
-  - `test_waits_for_home_assistant_to_start`: `hass.set_state(CoreState.starting)`; nothing sent until `EVENT_HOMEASSISTANT_STARTED`.
-  - `test_no_duplicate_after_reload_or_new_elements`: alert sent, then reload, then an epoch-shifted element set; still one.
-  - `test_failing_target_does_not_stop_others`: first target raises `HomeAssistantError`; second receives it; a warning is logged.
-  - `test_target_without_title_support_gets_name_in_body`: body starts `"RS-44 in 10 min: AOS "`.
-  - `test_no_targets_means_no_alerts` and `test_remove_deletes_saved_state`.
+- [ ] **Step 2: Write the failing tests for `notifier.py`** using `async_capture_events(hass, "satpasses_pass_soon")`. Time starts at `2026-12-17 00:00:00+00:00`. The first pass at or above 10° is RS-44 with AOS 01:07:40.
+  - `test_one_event_at_lead_time`: none at 00:57:00, one at 00:57:45, still one at 01:08:00.
+  - `test_event_data`: keys are exactly the nine pass keys plus `station, minutes, title, message, spoken`; `station == "Satellite Passes"`; the data survives `json.dumps`.
+  - `test_minimum_elevation_applies`: minimum 20; no event for the 17.49° pass.
+  - `test_events_are_not_limited_to_the_listed_passes`: `pass_count` 1 and lead 120; by 01:01:00 both RS-44 passes (AOS 01:07:40 and 03:00:24) have fired.
+  - `test_restart_inside_lead_window_fires_late`: set up at 01:03:00; title is "RS-44 in 5 min".
+  - `test_waits_for_home_assistant_to_start`: set up at 01:03:00 with `hass.set_state(CoreState.starting)`; nothing until `EVENT_HOMEASSISTANT_STARTED`.
+  - `test_no_duplicate_after_reload_or_new_elements`: event fired, then reload, then an epoch-shifted element set; still one.
+  - `test_corrupt_handled_store_is_ignored` and `test_remove_deletes_saved_state`.
 - [ ] **Step 3: Run** `.venv/bin/pytest tests/test_alerts.py tests/test_notifier.py -v`. Expected: import errors.
-- [ ] **Step 4: Implement.** Effective minimum is `max(list minimum, notification minimum)`. Minutes are `max(1, round(seconds / 60))`. `async_start` loads handled passes from `Store(hass, 1, f"satpasses.{entry_id}.handled")` and uses `async_at_started` before the first check. Re-check on each coordinator update and at the earliest `aos - lead` by timer, under an `asyncio.Lock`. For each due pass: mark handled and save first, then check active hours against the current local time, then call `notify.send_message` per target with `blocking=True`. Passes dropped for active hours are also marked handled. Discard handled records once LOS has passed. With no targets, schedule nothing and mark nothing. For targets lacking `NotifyEntityFeature.TITLE` in their state's `supported_features`, omit the title and send `f"{title}: {body}"`.
+- [ ] **Step 4: Implement.** Minutes are `max(1, round(seconds / 60))`. `async_start` loads handled passes from `Store(hass, 1, f"satpasses.{entry_id}.handled")` and uses `async_at_started` before the first check. Re-check on each coordinator update and at the earliest `aos - lead` by timer, under an `asyncio.Lock`. For each due pass, mark it handled and save first, then fire. Discard handled records once LOS has passed.
 - [ ] **Step 5: Run all tests.** Expected: all pass. Run ruff.
-- [ ] **Step 6: Commit** `feat: send one alert before each pass`
+- [ ] **Step 6: Commit** `feat: fire one event before each pass`
 
 ---
 
-### Task 7: README, HACS and continuous integration
+### Task 7: Alert blueprint
+
+**Files:**
+- Create: `blueprints/automation/satpasses/pass_alert.yaml`
+- Test: `tests/test_blueprint.py`
+
+**Interfaces:**
+- Consumes: the `satpasses_pass_soon` event (Task 6)
+- Produces: template variables `spoken`, `title`, `message`, `pass` for the user's actions
+
+- [ ] **Step 1: Write the failing tests.** Load the file by patching `DomainBlueprints._load_blueprint` to return `Blueprint(load_yaml(path), expected_domain="automation", path=path, schema=AUTOMATION_BLUEPRINT_SCHEMA)`. Set up one automation whose action is `tts.speak` with `media_player_entity_id: media_player.office` and `message: "{{ spoken }}"`, mock that action with `async_mock_service`, set the timezone to UTC, then fire an event for RS-44 (44909, max 47).
+
+```python
+NIGHT = {"active_start": "22:00:00", "active_end": "06:00:00"}
+DAY = {"active_start": "08:00:00", "active_end": "22:00:00"}
+
+@pytest.mark.parametrize(("inputs", "at", "runs"), [
+    ({}, "12:00:00", True),
+    ({"min_elevation": 47}, "12:00:00", True),
+    ({"min_elevation": 48}, "12:00:00", False),
+    ({"satellites": ["rs-44 "]}, "12:00:00", True),
+    ({"satellites": ["44909"]}, "12:00:00", True),
+    ({"satellites": ["ISS"]}, "12:00:00", False),
+    (NIGHT, "21:59:59", False), (NIGHT, "22:00:00", True),
+    (NIGHT, "03:00:00", True), (NIGHT, "06:00:00", False),
+    (DAY, "07:59:59", False), (DAY, "08:00:00", True),
+])
+async def test_blueprint(hass, freezer, inputs, at, runs): ...
+    # assert len(calls) == int(runs); when it runs, calls[0].data["message"] is the event's spoken text
+```
+
+  Plus `test_two_passes_at_once_are_both_announced`: two events fired back to back give two calls.
+
+- [ ] **Step 2: Run** `.venv/bin/pytest tests/test_blueprint.py -v`. Expected: file not found.
+- [ ] **Step 3: Create the blueprint** exactly as below. It has already passed the 12 cases above on Home Assistant 2026.10.4.
+
+```yaml
+blueprint:
+  name: Satellite pass alert
+  description: Run actions, such as a speaker announcement, shortly before a satellite pass.
+  domain: automation
+  source_url: https://github.com/amaroq74/hass-satpasses/blob/main/blueprints/automation/satpasses/pass_alert.yaml
+  homeassistant:
+    min_version: 2026.10.4
+  input:
+    min_elevation:
+      name: Minimum elevation
+      description: Skip passes that peak below this. The integration's own minimum also applies.
+      default: 30
+      selector:
+        number: {min: 0, max: 90, unit_of_measurement: "°"}
+    active_start:
+      name: Active from
+      default: "00:00:00"
+      selector:
+        time:
+    active_end:
+      name: Active until
+      description: May be past midnight. Set both times the same for all day.
+      default: "00:00:00"
+      selector:
+        time:
+    satellites:
+      name: Satellites
+      description: Names as shown in the pass list, or NORAD IDs. Leave empty for all.
+      default: []
+      selector:
+        text:
+          multiple: true
+    actions:
+      name: Actions
+      description: "Available in templates: spoken, title, message and pass."
+      selector:
+        action:
+mode: queued
+max: 10
+triggers:
+  - trigger: event
+    event_type: satpasses_pass_soon
+variables:
+  min_elevation: !input min_elevation
+  active_start: !input active_start
+  active_end: !input active_end
+  satellites: !input satellites
+  pass: "{{ trigger.event.data }}"
+  title: "{{ trigger.event.data.title }}"
+  message: "{{ trigger.event.data.message }}"
+  spoken: "{{ trigger.event.data.spoken }}"
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.max_elevation >= min_elevation }}"
+  - condition: template
+    value_template: >-
+      {% set t = now().strftime('%H:%M:%S') %}
+      {{ active_start == active_end
+         or (active_start < active_end and active_start <= t < active_end)
+         or (active_start > active_end and (t >= active_start or t < active_end)) }}
+  - condition: template
+    value_template: >-
+      {% set wanted = satellites | map('string') | map('trim') | map('lower') | list %}
+      {{ not wanted or trigger.event.data.satellite | lower in wanted
+         or trigger.event.data.norad_id | string in wanted }}
+actions: !input actions
+```
+
+- [ ] **Step 4: Run all tests.** Expected: all pass.
+- [ ] **Step 5: Commit** `feat: add pass alert blueprint`
+
+---
+
+### Task 8: README, HACS and continuous integration
 
 **Files:**
 - Create: `README.md`, `hacs.json`, `.github/workflows/ci.yml`
 - Test: `tests/test_readme.py`
 
 **Interfaces:**
-- Consumes: `sensor.satellite_passes_next_pass` and its `passes` attribute
+- Consumes: `sensor.satellite_passes_next_pass` and its `passes` attribute; the blueprint (Task 7)
 
 - [ ] **Step 1: Write the failing test** `test_readme_card_renders`: extract the README's single `jinja` code block, render it with HA's `Template` against a state with one RS-44 pass, and assert the result contains the header `| Satellite | AOS | LOS | Max El |` and the row `| RS-44 | 18:04 | 18:25 | 47° |`, with no blank line between rows.
 - [ ] **Step 2: Run** `.venv/bin/pytest tests/test_readme.py -v`. Expected: README not found.
-- [ ] **Step 3: Write the files.** README: what it does, HACS custom-repository install, settings table from the spec, Markdown card using that template, an automation example triggered by the next-pass sensor, data sources, the two repairs, and what is not included. `hacs.json`: name "Satellite Passes", `homeassistant` "2026.10.4", `render_readme` true. CI on push and pull request: pytest and ruff on Python 3.14, `home-assistant/actions/hassfest@master`, and `hacs/action@main` with `category: integration` and `ignore: brands`.
+- [ ] **Step 3: Write the files.** README: what it does, HACS custom-repository install, settings table from the spec, Markdown card using that template, a My Home Assistant link that imports the blueprint from GitHub, two filled-in action examples (`tts.speak` to one Google speaker with `{{ spoken }}`; `notify.send_message` to a phone with `{{ title }}` and `{{ message }}`), the event's data fields, data sources, the two repairs, and what is not included. `hacs.json`: name "Satellite Passes", `homeassistant` "2026.10.4", `render_readme` true. CI on push and pull request: pytest and ruff on Python 3.14, `home-assistant/actions/hassfest@master`, and `hacs/action@main` with `category: integration` and `ignore: brands`.
 - [ ] **Step 4: Run all tests and ruff.** Expected: all pass.
 - [ ] **Step 5: Commit** `docs: add README, HACS metadata and CI`
-- [ ] **Step 6: Try it in a real Home Assistant.** Start a throwaway `ghcr.io/home-assistant/home-assistant:2026.12.2` container with a temporary config directory and `custom_components` mounted read-only. Confirm setup works with live data, the sensor fills, and the log has no errors from `satpasses`. This also covers 2026.12, which the test framework does not yet run. Then remove that container.
-- [ ] **Step 7: Owner's check.** Ask the owner to compare a day of passes with Gpredict and to confirm one real phone alert.
+- [ ] **Step 6: Try it in a real Home Assistant.** Start a throwaway `ghcr.io/home-assistant/home-assistant:2026.12.2` container with a temporary config directory and `custom_components` mounted read-only. Confirm setup works with live data, the sensor fills, an automation made from the blueprint loads, and the log has no errors from `satpasses`. This also covers 2026.12, which the test framework does not yet run. Then remove that container.
+- [ ] **Step 7: Owner's check.** Ask the owner to compare a day of passes with Gpredict and to confirm one real announcement on their Google speaker. The README import link works only once the repository is pushed and public; until then they copy the blueprint file into `config/blueprints/automation/satpasses/`.
