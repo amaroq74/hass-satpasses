@@ -19,6 +19,19 @@
           "min_elevation": "Passes that peak below this are not listed or announced. AOS and LOS are always given for the horizon.",
           "pass_count": "How many upcoming passes to list.",
           "lead_time": "How long before a pass starts its alert is sent."
+        },
+        "sections": {
+          "rotator": {
+            "name": "Rotator",
+            "description": "Leave the host empty if this station has no rotator.",
+            "data": {
+              "host": "Host",
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "4533 is the rotctld default."
+            }
+          }
         }
       }
     },
@@ -46,6 +59,19 @@
           "min_elevation": "Passes that peak below this are not listed or announced. AOS and LOS are always given for the horizon.",
           "pass_count": "How many upcoming passes to list.",
           "lead_time": "How long before a pass starts its alert is sent."
+        },
+        "sections": {
+          "rotator": {
+            "name": "Rotator",
+            "description": "Leave the host empty if this station has no rotator.",
+            "data": {
+              "host": "Host",
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "4533 is the rotctld default."
+            }
+          }
         }
       }
     },

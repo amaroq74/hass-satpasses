@@ -11,8 +11,9 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import CONF_NAME
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     LocationSelector,
@@ -32,11 +33,13 @@ from .const import (
     CONF_LOCATION,
     CONF_MIN_ELEVATION,
     CONF_PASS_COUNT,
+    CONF_ROTATOR,
     CONF_SATELLITES,
     DEFAULT_LEAD_TIME,
     DEFAULT_MIN_ELEVATION,
     DEFAULT_NAME,
     DEFAULT_PASS_COUNT,
+    DEFAULT_ROTATOR_PORT,
     DOMAIN,
 )
 from .elements import ElementSet
@@ -106,10 +109,25 @@ def _schema(
         CONF_PASS_COUNT: _number(minimum=1, maximum=50),
         CONF_LEAD_TIME: _number("min", minimum=1, maximum=120),
     }
-    return {
+    rotator = values.get(CONF_ROTATOR) or {}
+    fields: dict[probatio.Marker, Any] = {
         probatio.Required(key, default=values[key]): selector
         for key, selector in selectors.items()
     }
+    fields[probatio.Required(CONF_ROTATOR, default={})] = section(
+        probatio.Schema(
+            {
+                probatio.Required(
+                    CONF_HOST, default=rotator.get(CONF_HOST, "")
+                ): TextSelector(),
+                probatio.Required(
+                    CONF_PORT, default=rotator.get(CONF_PORT, DEFAULT_ROTATOR_PORT)
+                ): _number(minimum=1, maximum=65535),
+            }
+        ),
+        {"collapsed": True},
+    )
+    return fields
 
 
 def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -124,6 +142,7 @@ def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
         if not satellites:
             errors[CONF_SATELLITES] = "no_satellites"
     location = user_input[CONF_LOCATION]
+    rotator = user_input[CONF_ROTATOR]
     return {
         CONF_LOCATION: {
             "latitude": location["latitude"],
@@ -134,6 +153,10 @@ def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
         CONF_MIN_ELEVATION: float(user_input[CONF_MIN_ELEVATION]),
         CONF_PASS_COUNT: int(user_input[CONF_PASS_COUNT]),
         CONF_LEAD_TIME: int(user_input[CONF_LEAD_TIME]),
+        CONF_ROTATOR: {
+            CONF_HOST: rotator[CONF_HOST].strip(),
+            CONF_PORT: int(rotator[CONF_PORT]),
+        },
     }, errors
 
 

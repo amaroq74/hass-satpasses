@@ -3,6 +3,7 @@
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_ALTITUDE, CONF_LOCATION
@@ -21,7 +22,9 @@ async def async_get_config_entry_diagnostics(
     elements = coordinator.orbital_data.elements
     last_success = coordinator.orbital_data.last_success
     return {
-        "options": async_redact_data(entry.options, {CONF_LOCATION, CONF_ALTITUDE}),
+        "options": async_redact_data(
+            entry.options, {CONF_LOCATION, CONF_ALTITUDE, CONF_HOST}
+        ),
         "last_success": last_success and last_success.isoformat(),
         "satellites": [
             {
