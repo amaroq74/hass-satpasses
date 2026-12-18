@@ -8,5 +8,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/amaroq74/hass-satpasses/issues",
   "requirements": ["skyfield==1.55"],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }
