@@ -132,7 +132,7 @@ before a pass, the event fires late, with the minutes that are really left.
 
 Home Assistant can point your antenna rotator at each pass. It needs a server
 that speaks the Hamlib `rotctld` protocol, such as `rotctld` itself. Set the
-**Rotator** section in the settings, for example host `192.168.1.50` and port
+**Rotator** section in the settings, for example host `192.0.2.10` and port
 `4533`. With the host empty, none of the entities below exist.
 
 Auto track starts off. Turn it on and Home Assistant connects to the server.
