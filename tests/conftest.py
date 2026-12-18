@@ -22,6 +22,7 @@ from custom_components.satpasses.const import (
 )
 from custom_components.satpasses.pointing import choose_target
 from custom_components.satpasses.predictor import Pass
+from tests.fake_rigctld import FakeRigctld
 from tests.fake_rotctld import FakeRotctld
 
 START = "2026-12-17 00:00:00+00:00"
@@ -112,6 +113,24 @@ def renumber(line: str, norad_id: int) -> str:
 async def rotator(socket_enabled):
     """Run a fake rotctld server for the test."""
     server = FakeRotctld()
+    await server.start()
+    yield server
+    await server.close()
+
+
+@pytest.fixture
+async def rx_radio(socket_enabled):
+    """Run a fake rigctld server for the RX radio."""
+    server = FakeRigctld()
+    await server.start()
+    yield server
+    await server.close()
+
+
+@pytest.fixture
+async def tx_radio(socket_enabled):
+    """Run a fake rigctld server for the TX radio."""
+    server = FakeRigctld()
     await server.start()
     yield server
     await server.close()
