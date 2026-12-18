@@ -121,10 +121,13 @@ class TrackingStateSensor(TrackerEntity, SensorEntity):
 
 
 class _AngleSensor(TrackerEntity, SensorEntity):
-    """A whole-degree angle."""
+    """A whole-degree angle.
+
+    Only elevations have a state class: long-term statistics would average
+    azimuths across north, so that 1° and 359° give 180°.
+    """
 
     _attr_native_unit_of_measurement = "°"
-    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 0
 
 
@@ -144,6 +147,7 @@ class TargetElevationSensor(_AngleSensor):
     """Elevation of the target satellite, during its pass."""
 
     _attr_translation_key = "target_elevation"
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
     def native_value(self) -> int | None:
@@ -177,6 +181,7 @@ class AntennaElevationSensor(_AntennaSensor):
     """Elevation the rotator reports."""
 
     _attr_translation_key = "antenna_elevation"
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
     def native_value(self) -> int | None:

@@ -232,6 +232,18 @@ async def test_position_sensors(hass, freezer, mock_feeds, rotator):
     assert hass.states.get(TARGET_AZ).state == STATE_UNKNOWN
 
 
+async def test_only_elevations_have_statistics(hass, mock_feeds, rotator):
+    # Averaging azimuths across north would be wrong: 1° and 359° give 180°.
+    await setup_station(hass, rotator)
+    registry = er.async_get(hass)
+    for entity_id in (TARGET_AZ, ANTENNA_AZ):
+        assert registry.async_get(entity_id).capabilities is None
+    for entity_id in (TARGET_EL, ANTENNA_EL):
+        assert registry.async_get(entity_id).capabilities == {
+            "state_class": "measurement"
+        }
+
+
 async def test_antenna_sensors(hass, freezer, mock_feeds, rotator):
     _entry, tracker = await setup_station(hass, rotator)
     assert hass.states.get(ANTENNA_AZ).state == STATE_UNAVAILABLE
