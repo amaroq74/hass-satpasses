@@ -17,6 +17,14 @@ from tests.conftest import serve_transmitters, setup_entry
 NOW = datetime(2026, 12, 17, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 FIXTURES = Path(__file__).parent / "fixtures"
+RADIOS = {
+    "rx_host": "127.0.0.1",
+    "rx_port": 4532,
+    "tx_host": "127.0.0.1",
+    "tx_port": 4533,
+    "signal_aos_los": False,
+    "default_offset": 0,
+}  # Radio control stays off, so nothing connects
 
 
 def served(norad_id: int) -> list:
@@ -108,7 +116,7 @@ async def test_damaged_save_is_ignored(hass, hass_storage, caplog):
 
 async def test_coordinator_serves_transponders(hass, mock_feeds, amsat_text):
     serve_transmitters(mock_feeds, amsat_text, {44909: served(44909)})
-    entry = await setup_entry(hass)
+    entry = await setup_entry(hass, radios=RADIOS)
     items = entry.runtime_data.transponders_for(44909)
     assert len(items) == 5
     assert entry.runtime_data.transponders_for(25544) == []
@@ -121,6 +129,14 @@ async def test_failed_transponder_download_does_not_fail_update(
     mock_feeds.clear_requests()
     mock_feeds.get(AMSAT_URL, text=amsat_text)
     mock_feeds.get(TRANSMITTERS_URL, status=500)
-    entry = await setup_entry(hass)
+    entry = await setup_entry(hass, radios=RADIOS)
     assert entry.runtime_data.last_update_success
     assert entry.runtime_data.transponders_for(44909) == []
+
+
+async def test_station_without_radios_downloads_no_transponders(hass, mock_feeds):
+    entry = await setup_entry(hass)
+    assert entry.runtime_data.last_update_success
+    urls = [str(call[1]) for call in mock_feeds.mock_calls]
+    assert urls  # the orbital data was downloaded
+    assert not any(url.startswith(TRANSMITTERS_URL) for url in urls)

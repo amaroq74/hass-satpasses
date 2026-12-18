@@ -153,6 +153,7 @@ class RadioController:
         self._following: Pass | None = None  # the pass in progress last tick
         self._rejecting: set[str] = set()
         self._delivered: Pass | None = None  # the pass RX was sent AOS for
+        self._switching = asyncio.Lock()  # one turn on, turn off or stop at a time
 
     def _radio(self, name: str, host: str, port: int) -> _Radio:
         client = RigctldClient(host, port, COMMAND_TIMEOUT)
@@ -315,12 +316,16 @@ class RadioController:
             self._connect()
 
     async def async_stop(self) -> None:
-        """Stop following the core, close both connections and save."""
+        """Stop following the core, end a pass with LOS, close and save.
+
+        The LOS is bounded by the command timeouts, like turning off.
+        """
         self._stopped = True
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe = []
-        await self._async_disconnect()
+        async with self._switching:
+            await self._async_disconnect(signal_los=True)
         if self._dirty:
             # Replaces the delayed save, so a reloaded station loads it.
             await self._async_save()
@@ -374,14 +379,19 @@ class RadioController:
     # User actions
 
     async def async_set_enabled(self, on: bool) -> None:
-        """Turn Radio control on or off and remember it."""
-        self._enabled = on
-        await self._async_save()
-        if on:
-            self._connect()
-        else:
-            await self._async_disconnect(signal_los=True)
-        self._notify()
+        """Turn Radio control on or off and remember it.
+
+        One change finishes before the next starts, so a turn on cannot
+        land in the middle of a turn off's disconnect and be undone by it.
+        """
+        async with self._switching:
+            self._enabled = on
+            await self._async_save()
+            if not on:
+                await self._async_disconnect(signal_los=True)
+            if self._enabled:
+                self._connect()
+            self._notify()
 
     async def async_set_linked(self, on: bool) -> None:
         """Link or de-link the TX from the RX and remember it."""
@@ -499,8 +509,10 @@ class RadioController:
             plan = replace(plan, signals=signals)
             self._rx.fresh = False
             self._tx.fresh = False
-        self._task = self._entry.async_create_background_task(
-            self._hass, self._async_tune(plan), f"{DOMAIN} radio tuning"
+        # Not tied to the entry: unload would cancel it at once, dropping the
+        # RX connection before async_stop can send LOS. async_stop ends it.
+        self._task = self._hass.async_create_background_task(
+            self._async_tune(plan), f"{DOMAIN} radio tuning"
         )
 
     def _tuning_plan(self, target: Pass | None, in_pass: bool) -> _Plan | None:
@@ -616,8 +628,9 @@ class RadioController:
                 radio.fresh = True  # the radio may have moved its dial
         if radio is self._tx:
             tone = self._memory_for(t)["tone"]
-            before = None if radio.toned is None else radio.toned[1]
-            if radio.toned != (t.uuid, tone) and (tone is not None or before):
+            # Sent once per connection and transponder even when None, so a
+            # radio left with tone encoding on has it turned off.
+            if radio.toned != (t.uuid, tone):
                 radio.toned = (t.uuid, tone)
                 await self._async_report(radio, "C", radio.client.set_tone(tone))
 
@@ -738,6 +751,8 @@ class RadioController:
                 await self._async_signals((("LOS", None),))
             except HamlibConnectionError as err:
                 _LOGGER.debug("LOS was not sent to the RX radio: %s", err)
+            except Exception:  # never fail a turn off or an unload
+                _LOGGER.exception("Sending LOS to the RX radio failed")
         self._delivered = None
         await asyncio.gather(
             self._rx.connection.async_close(), self._tx.connection.async_close()

@@ -21,6 +21,7 @@ from .const import (
     LOOK_AHEAD,
     MAX_ELEMENT_AGE,
     UPDATE_INTERVAL,
+    radio_settings,
 )
 from .elements import ElementSet
 from .orbital_data import OrbitalData
@@ -71,6 +72,8 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         location = options[CONF_LOCATION]
         self.orbital_data = OrbitalData(hass, entry.entry_id)
         self.transponder_data = TransponderData(hass, entry.entry_id)
+        # Only a station with radios uses transponders, so only it downloads them.
+        self._has_radios = radio_settings(options) is not None
         self.tracked: list[int] = list(options[CONF_SATELLITES])
         self.min_elevation: float = options[CONF_MIN_ELEVATION]
         self._pass_count: int = options[CONF_PASS_COUNT]
@@ -140,10 +143,13 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
     async def _async_update_data(self) -> Prediction:
         """Download if due, then predict. Missing data is not a failure."""
         await self.orbital_data.async_refresh(self.tracked, dt_util.utcnow())
-        try:
-            await self.transponder_data.async_refresh(self.tracked, dt_util.utcnow())
-        except Exception:
-            _LOGGER.exception("Updating transponders failed")
+        if self._has_radios:
+            try:
+                await self.transponder_data.async_refresh(
+                    self.tracked, dt_util.utcnow()
+                )
+            except Exception:
+                _LOGGER.exception("Updating transponders failed")
         prediction = await self._async_predict()
         self._sync_issues(prediction)
         return prediction

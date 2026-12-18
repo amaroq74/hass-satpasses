@@ -100,7 +100,7 @@ async def test_pretunes_at_aos(hass, freezer, radio_feeds, rx_radio, tx_radio):
     rx = rx_dial(downlink_at(t, Tuning()), aos_rate)
     tx = tx_dial(uplink_at(t, Tuning()), aos_rate)
     assert rx_radio.commands == ["M USB 0", f"F {rx}", "f"]
-    assert tx_radio.commands == ["M LSB 0", f"F {tx}", "f"]
+    assert tx_radio.commands == ["M LSB 0", "U TONE 0", f"F {tx}", "f"]
     assert radio.rx_hz == rx
     assert radio.tx_hz == tx
     assert radio.downlink_hz == t.downlink_centre
@@ -388,10 +388,11 @@ async def test_off_on_while_connecting_reconnects(
     await radio.async_set_enabled(True)
     off = hass.async_create_task(radio.async_set_enabled(False))
     await wait_until(lambda: len(cancelled) == 2)  # off waits for the connects
-    await radio.async_set_enabled(True)  # on again before off has finished
+    on = hass.async_create_task(radio.async_set_enabled(True))  # before off ends
     gate.set()
     release.set()
     await off
+    await on
     await hass.async_block_till_done(wait_background_tasks=True)
     assert radio.enabled is True
     assert radio.rx_connected is True
@@ -704,3 +705,124 @@ async def test_target_change_between_passes_sends_los_then_aos(
     await advance(hass, freezer, now + 2 * SECOND)
     assert core.target_pass.norad_id == ISS
     assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS", "AOS"]
+
+
+async def assert_back_on(hass, freezer, radio, rx_radio, tx_radio, item):
+    """Check that Radio control is on, connected and tuning both radios."""
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert radio.enabled is True
+    assert radio.rx_connected is True
+    assert radio.tx_connected is True
+    rx_before = len(sets(rx_radio))
+    tx_before = len(sets(tx_radio))
+    await advance(hass, freezer, item.aos + 20 * SECOND)
+    await advance(hass, freezer, item.aos + 21 * SECOND)
+    assert len(sets(rx_radio)) > rx_before
+    assert len(sets(tx_radio)) > tx_before
+    assert radio.state is RadioState.TRACKING
+
+
+async def test_off_on_during_los_wait_reconnects(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    rx_radio.hold = asyncio.Event()
+    await tick(hass, freezer, item.aos + 3 * SECOND)
+    await wait_until(lambda: len(rx_radio.commands) == 1)  # a read is in flight
+    off = hass.async_create_task(radio.async_set_enabled(False))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert not off.done()  # waiting for the read, to send LOS
+    on = hass.async_create_task(radio.async_set_enabled(True))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    rx_radio.hold.set()
+    await off
+    await on
+    assert sent(rx_radio, "LOS") == ["LOS"]
+    await assert_back_on(hass, freezer, radio, rx_radio, tx_radio, item)
+
+
+async def test_off_on_together_reconnects(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    off = hass.async_create_task(radio.async_set_enabled(False))
+    on = hass.async_create_task(radio.async_set_enabled(True))
+    await off
+    await on
+    await assert_back_on(hass, freezer, radio, rx_radio, tx_radio, item)
+
+
+async def test_reload_mid_pass_sends_los_then_aos(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 2)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    # The old controller ends the pass, the new one starts it again.
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS", "AOS"]
+    await run_seconds(hass, freezer, item, 3, 4)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS", "AOS"]
+
+
+async def test_unload_with_dead_radio_mid_pass_does_not_raise(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 2)
+    await rx_radio.close()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_tone_turned_off_on_enable_without_a_tone(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    assert radio.tone is None
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 3)
+    assert sent(tx_radio, "C", "U") == ["U TONE 0"]  # once, not every second
+    assert sent(rx_radio, "C", "U") == []
+    await tx_radio.drop()
+    await run_seconds(hass, freezer, item, 4, 12)
+    assert tx_radio.connections == 2
+    assert sent(tx_radio, "C", "U") == ["U TONE 0", "U TONE 0"]  # on reconnect
+
+
+async def test_unload_while_turning_off_and_on(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    rx_radio.hold = asyncio.Event()
+    await tick(hass, freezer, item.aos + 3 * SECOND)
+    await wait_until(lambda: len(rx_radio.commands) == 1)  # a read is in flight
+    off = hass.async_create_task(radio.async_set_enabled(False))
+    on = hass.async_create_task(radio.async_set_enabled(True))
+    unload = hass.async_create_task(hass.config_entries.async_unload(entry.entry_id))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    rx_radio.hold.set()
+    await off
+    await on
+    assert await unload
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sent(rx_radio, "LOS") == ["LOS"]  # the pass is ended once
+    assert rx_radio.open_connections == 0
+    assert tx_radio.open_connections == 0
