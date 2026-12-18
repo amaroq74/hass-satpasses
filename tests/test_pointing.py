@@ -106,7 +106,8 @@ def test_choose_skips_low_passes():
 
 
 def test_choose_keeps_current_on_overlap():
-    current, other = make_pass(44909, -5, 15, 20), make_pass(27607, 5, 12, 80)
+    # The rival rose earlier and peaks higher; the current pass still wins.
+    current, other = make_pass(44909, -5, 15, 20), make_pass(27607, -8, 12, 80)
     assert choose_target([current, other], NOW, 10, None, current) == current
     assert choose_target([other, current], NOW, 10, None, current) == current
 
