@@ -10,6 +10,7 @@ from homeassistant.helpers.entity import Entity
 from .const import DOMAIN
 from .coordinator import SatPassesConfigEntry
 from .core import PassCore
+from .radio import RadioController
 from .tracker import AntennaTracker
 
 
@@ -75,3 +76,25 @@ class CoreEntity(SourceEntity[PassCore]):
     @property
     def _core(self) -> PassCore:
         return self._source
+
+
+class RadioEntity(SourceEntity[RadioController]):
+    """An entity that shows or controls the radio controller."""
+
+    # Set on entities whose content depends on the Target too.
+    _follows_core = False
+
+    def __init__(self, entry: SatPassesConfigEntry, source: RadioController) -> None:
+        """Keep the core, to follow the Target."""
+        super().__init__(entry, source)
+        self._core = entry.runtime_data.core
+
+    @property
+    def _radio(self) -> RadioController:
+        return self._source
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the radio controller, and the core if the content depends on it."""
+        await super().async_added_to_hass()
+        if self._follows_core and (core := self._core) is not None:
+            self.async_on_remove(core.async_add_listener(self._handle_update))

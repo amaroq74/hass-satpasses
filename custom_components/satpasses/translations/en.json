@@ -151,26 +151,80 @@
       },
       "antenna_elevation": {
         "name": "Antenna elevation"
+      },
+      "radio_state": {
+        "name": "Radio state",
+        "state": {
+          "off": "Off",
+          "idle": "Idle",
+          "waiting": "Waiting at AOS",
+          "tracking": "Tracking",
+          "disconnected": "Disconnected"
+        }
+      },
+      "downlink_frequency": {
+        "name": "Downlink frequency"
+      },
+      "uplink_frequency": {
+        "name": "Uplink frequency"
+      },
+      "rx_frequency": {
+        "name": "RX frequency"
+      },
+      "tx_frequency": {
+        "name": "TX frequency"
       }
     },
     "switch": {
       "auto_track": {
         "name": "Auto track"
+      },
+      "radio_control": {
+        "name": "Radio control"
+      },
+      "link": {
+        "name": "Link"
       }
     },
     "select": {
       "target": {
         "name": "Target"
+      },
+      "transponder": {
+        "name": "Transponder"
+      },
+      "ctcss_tone": {
+        "name": "CTCSS tone"
       }
     },
     "button": {
       "stop": {
         "name": "Stop"
+      },
+      "reset_position": {
+        "name": "Reset position"
+      },
+      "reset_offset": {
+        "name": "Reset offset"
       }
     },
     "binary_sensor": {
       "rotator_connected": {
         "name": "Rotator connected"
+      },
+      "rx_connected": {
+        "name": "RX connected"
+      },
+      "tx_connected": {
+        "name": "TX connected"
+      }
+    },
+    "number": {
+      "passband_position": {
+        "name": "Passband position"
+      },
+      "uplink_offset": {
+        "name": "Uplink offset"
       }
     }
   },

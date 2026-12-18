@@ -13,7 +13,7 @@ from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
 from .core import PassCore, core_store
 from .notifier import PassNotifier, handled_store
 from .orbital_data import OrbitalData
-from .radio import RadioController
+from .radio import RadioController, radio_store
 from .tracker import AntennaTracker, tracker_store
 from .transponder_data import TransponderData
 
@@ -22,6 +22,14 @@ CORE_PLATFORMS = [Platform.SELECT]
 TRACKER_PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.SWITCH,
+]
+RADIO_PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
     Platform.SWITCH,
 ]
 # The translation keys, and unique ID suffixes, of the core's entities.
@@ -35,6 +43,24 @@ TRACKER_KEYS = {
     "antenna_azimuth",
     "antenna_elevation",
 }
+# The translation keys, and unique ID suffixes, of the radio entities.
+RADIO_KEYS = {
+    "radio_control",
+    "link",
+    "transponder",
+    "ctcss_tone",
+    "passband_position",
+    "uplink_offset",
+    "reset_position",
+    "reset_offset",
+    "radio_state",
+    "downlink_frequency",
+    "uplink_frequency",
+    "rx_frequency",
+    "tx_frequency",
+    "rx_connected",
+    "tx_connected",
+}
 
 
 def _platforms(entry: SatPassesConfigEntry) -> list[Platform]:
@@ -45,6 +71,8 @@ def _platforms(entry: SatPassesConfigEntry) -> list[Platform]:
         platforms += CORE_PLATFORMS
     if coordinator.tracker is not None:
         platforms += TRACKER_PLATFORMS
+    if coordinator.radio is not None:
+        platforms += RADIO_PLATFORMS
     return list(dict.fromkeys(platforms))
 
 
@@ -84,6 +112,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
         # pending dial save written, before a reloaded station starts.
         entry.async_on_unload(radio.async_stop)
         await radio.async_start()
+    else:
+        await _async_forget(hass, entry, radio_store, RADIO_KEYS)
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     notifier = PassNotifier(hass, entry, coordinator)
     entry.async_on_unload(notifier.async_stop)
@@ -118,3 +148,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -
     await handled_store(hass, entry.entry_id).async_remove()
     await tracker_store(hass, entry.entry_id).async_remove()
     await core_store(hass, entry.entry_id).async_remove()
+    await radio_store(hass, entry.entry_id).async_remove()
