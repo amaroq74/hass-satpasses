@@ -75,7 +75,7 @@ class RotctldClient:
 
     async def set_position(self, azimuth: float, elevation: float) -> None:
         """Point the rotator."""
-        await self._report(f"P {azimuth:.1f} {elevation:.1f}\n")
+        await self._report(f"P {azimuth:.2f} {elevation:.2f}\n")
 
     async def stop(self) -> None:
         """Stop the rotator."""

@@ -110,7 +110,7 @@ While tracking is on and the server is connected:
 
 - **During the target pass (AOS to LOS):** every second, compute the
   satellite's azimuth and elevation for that moment, convert as in
-  Constraints, and send `P <az> <el>` with one decimal place **(call)**.
+  Constraints, and send `P <az> <el>` with two decimal places (changed 2026-12-18 at the owner's request).
 - **Between passes:** send `P <AOS azimuth> 0` for the next target pass once,
   as soon as the previous pass ends, tracking is turned on, the target
   changes, or new predictions move that pass's AOS azimuth by a degree or
@@ -152,15 +152,15 @@ are as seen in the default English strings.
 | Auto track | switch | Tracking on or off. Remembered across restarts; off on a new station |
 | Target | select | **Next pass**, or one tracked satellite by name. Stored by NORAD ID and remembered across restarts; falls back to Next pass if that satellite is removed from the station **(call)** |
 | Tracking state | sensor (enum) | `off`, `idle` (no target pass), `waiting` (at AOS azimuth), `tracking`, `disconnected`. `off` wins over `disconnected` **(call)** |
-| Target azimuth, Target elevation | sensors, ° | Where the target satellite is now. Updated every second during any target pass, whether Auto track is on or off **(call)**, so a pass can be watched without moving the antenna. Unknown between passes |
+| Target azimuth, Target elevation | sensors, ° | Where the target satellite is now. Updated every second during any target pass, whether Auto track is on or off **(call)**, so a pass can be watched without moving the antenna. While waiting for a pass, the AOS position requested from the antenna: the sent AOS azimuth and 0° elevation (changed 2026-12-18). Unknown when idle |
 | Antenna azimuth, Antenna elevation | sensors, ° | Last position read back from the server. Unavailable while disconnected, including whenever Auto track is off |
 | Rotator connected | binary sensor (connectivity, diagnostic) | Whether Home Assistant holds the connection. Off whenever Auto track is off |
 | Stop | button | Sends `S` and turns tracking off |
 
-Position sensors show whole degrees **(call)**, to keep recorder writes
-down. Their azimuths are shown 0–360, like the pass list and Gpredict
+Position sensors show two decimals (changed 2026-12-18 at the owner's
+request; was whole degrees). Their azimuths are shown 0–360, like the pass list and Gpredict
 **(call)**; the antenna readback is converted with modulo 360. Only the
-commands use −180 to 180. The commands themselves use one decimal. The tracking state's
+commands use −180 to 180. The commands themselves use two decimals. The tracking state's
 attributes include the target pass, in the same shape as a listed pass.
 
 ### Dashboard

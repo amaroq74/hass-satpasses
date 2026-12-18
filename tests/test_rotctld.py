@@ -25,7 +25,7 @@ async def client(rotator):
 async def test_set_position(rotator, client):
     assert client.connected
     await client.set_position(-90.04, 12.3)
-    assert rotator.commands == ["P -90.0 12.3"]
+    assert rotator.commands == ["P -90.04 12.30"]
 
 
 async def test_get_position(rotator, client):

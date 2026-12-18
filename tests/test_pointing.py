@@ -33,13 +33,14 @@ def make_pass(norad_id: int, aos: float, los: float, max_elevation: float) -> Pa
     [
         (0, 0.0),
         (90, 90.0),
-        (179.9, 179.9),
+        (179.99, 179.99),
         (180, 180.0),
-        (180.04, 180.0),
-        (180.1, -179.9),
+        (180.004, 180.0),
+        (180.01, -179.99),
         (270, -90.0),
-        (359.9, -0.1),
-        (359.97, 0.0),
+        (12.345678, 12.35),
+        (359.99, -0.01),
+        (359.997, 0.0),
         (360, 0.0),
     ],
 )
@@ -51,14 +52,19 @@ def test_rotator_azimuth(true, sent):
 
 @pytest.mark.parametrize(
     ("true", "sent"),
-    [(-1, 0.0), (0, 0.0), (42.26, 42.3), (85, 85.0), (89, 85.0)],
+    [(-1, 0.0), (0, 0.0), (42.256, 42.26), (84.999, 85.0), (85, 85.0), (89, 85.0)],
 )
 def test_rotator_elevation(true, sent):
     assert rotator_elevation(true) == sent
 
 
 def test_display_azimuth():
-    assert [display_azimuth(a) for a in (0, 211.6, 359.6)] == [0, 212, 0]
+    assert [display_azimuth(a) for a in (0, 211.256, 359.996, -90.0)] == [
+        0.0,
+        211.26,
+        0.0,
+        270.0,
+    ]
 
 
 def test_position_matches_skyfield(amsat_text):

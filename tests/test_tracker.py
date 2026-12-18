@@ -18,7 +18,11 @@ from custom_components.satpasses.pointing import (
     same_pass,
 )
 from custom_components.satpasses.predictor import Pass
-from custom_components.satpasses.tracker import TrackingState, tracker_store
+from custom_components.satpasses.tracker import (
+    TrackingState,
+    aos_position,
+    tracker_store,
+)
 
 from .conftest import (
     START,
@@ -43,7 +47,7 @@ def _start_time(freezer):
 
 
 def aos_command(item: Pass) -> str:
-    return f"P {rotator_azimuth(item.aos_azimuth):.1f} 0.0"
+    return f"P {rotator_azimuth(item.aos_azimuth):.2f} 0.00"
 
 
 def position_command(entry, item: Pass, moment: datetime) -> str:
@@ -54,7 +58,7 @@ def position_command(entry, item: Pass, moment: datetime) -> str:
     assert position is not None
     azimuth = rotator_azimuth(position.azimuth)
     elevation = rotator_elevation(position.elevation)
-    return f"P {azimuth:.1f} {elevation:.1f}"
+    return f"P {azimuth:.2f} {elevation:.2f}"
 
 
 def positions(rotator) -> list[str]:
@@ -88,7 +92,7 @@ async def test_waits_at_aos_azimuth(hass, freezer, mock_feeds, rotator):
     assert rotator.commands[0] == aos_command(item)
     assert tracker.state is TrackingState.WAITING
     assert tracker.target_pass == item
-    assert tracker.target_position is None
+    assert tracker.target_position == aos_position(item)
     start = dt_util.utcnow()
     for seconds in range(1, int(READBACK_IDLE.total_seconds()) + 1):
         await advance(hass, freezer, start + seconds * SECOND)
@@ -150,7 +154,7 @@ async def test_after_los_moves_to_next_aos(hass, freezer, mock_feeds, rotator):
     assert following != item
     assert positions(rotator)[-1] == aos_command(following)
     assert tracker.target_pass == following
-    assert tracker.target_position is None
+    assert tracker.target_position == aos_position(following)
     assert tracker.state is TrackingState.WAITING
 
 
@@ -466,7 +470,9 @@ async def test_target_position_while_off(hass, freezer, mock_feeds, rotator):
     assert updates
     assert rotator.connections == 0
     await advance(hass, freezer, item.los + SECOND)
-    assert tracker.target_position is None
+    following = next_target(entry)
+    assert following != item
+    assert tracker.target_position == aos_position(following)
 
 
 async def test_settings_restored(hass, freezer, mock_feeds, rotator):
@@ -630,3 +636,13 @@ async def test_overlap_keeps_current_until_los(hass, freezer, mock_feeds, rotato
     assert tracker.target_pass == rival
     assert tracker.state is TrackingState.TRACKING
     assert positions(rotator)[-1] == position_command(entry, rival, item.los + SECOND)
+
+
+@pytest.mark.parametrize("azimuth", [0.0, 179.995, 180.005, 270.125, 359.996])
+def test_aos_position_is_what_is_sent(azimuth):
+    aos = datetime.fromisoformat(START)
+    item = Pass(ISS, "ISS", aos, aos + SECOND, 40.0, aos, azimuth, 90.0)
+    shown = aos_position(item)
+    assert shown.elevation == 0.0
+    assert 0.0 <= shown.azimuth < 360.0
+    assert (shown.azimuth - rotator_azimuth(azimuth)) % 360.0 == 0.0

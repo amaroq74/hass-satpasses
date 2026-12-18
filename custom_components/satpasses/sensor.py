@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator, pass_as_dict
 from .entity import TrackerEntity, station_device_info
-from .pointing import display_azimuth
+from .pointing import display_azimuth, display_elevation
 from .tracker import AntennaTracker, TrackingState
 
 
@@ -121,39 +121,39 @@ class TrackingStateSensor(TrackerEntity, SensorEntity):
 
 
 class _AngleSensor(TrackerEntity, SensorEntity):
-    """A whole-degree angle.
+    """An angle with two decimals.
 
     Only elevations have a state class: long-term statistics would average
     azimuths across north, so that 1° and 359° give 180°.
     """
 
     _attr_native_unit_of_measurement = "°"
-    _attr_suggested_display_precision = 0
+    _attr_suggested_display_precision = 2
 
 
 class TargetAzimuthSensor(_AngleSensor):
-    """Azimuth of the target satellite, during its pass."""
+    """Azimuth of the target satellite, or of its AOS before the pass."""
 
     _attr_translation_key = "target_azimuth"
 
     @property
-    def native_value(self) -> int | None:
-        """Return the azimuth, 0-359."""
+    def native_value(self) -> float | None:
+        """Return the azimuth, 0-360."""
         position = self._tracker.target_position
         return None if position is None else display_azimuth(position.azimuth)
 
 
 class TargetElevationSensor(_AngleSensor):
-    """Elevation of the target satellite, during its pass."""
+    """Elevation of the target satellite, or 0 before the pass."""
 
     _attr_translation_key = "target_elevation"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> float | None:
         """Return the elevation."""
         position = self._tracker.target_position
-        return None if position is None else round(position.elevation)
+        return None if position is None else display_elevation(position.elevation)
 
 
 class _AntennaSensor(_AngleSensor):
@@ -171,8 +171,8 @@ class AntennaAzimuthSensor(_AntennaSensor):
     _attr_translation_key = "antenna_azimuth"
 
     @property
-    def native_value(self) -> int | None:
-        """Return the azimuth, 0-359."""
+    def native_value(self) -> float | None:
+        """Return the azimuth, 0-360."""
         position = self._tracker.antenna_position
         return None if position is None else display_azimuth(position[0])
 
@@ -184,7 +184,7 @@ class AntennaElevationSensor(_AntennaSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> float | None:
         """Return the elevation."""
         position = self._tracker.antenna_position
-        return None if position is None else round(position[1])
+        return None if position is None else display_elevation(position[1])
