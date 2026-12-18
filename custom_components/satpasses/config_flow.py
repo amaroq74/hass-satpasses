@@ -185,7 +185,7 @@ def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
     rx_host = radios[CONF_RX_HOST].strip()
     tx_host = radios[CONF_TX_HOST].strip()
     if bool(rx_host) != bool(tx_host):
-        errors[CONF_RADIOS] = "one_radio"
+        errors["base"] = "one_radio"
     return {
         CONF_LOCATION: {
             "latitude": location["latitude"],

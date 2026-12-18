@@ -344,7 +344,7 @@ async def test_one_radio_is_an_error(hass, mock_feeds, rx, tx):
         },
     )
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"radios": "one_radio"}
+    assert result["errors"] == {"base": "one_radio"}
 
 
 async def test_options_one_radio_is_an_error(hass, mock_feeds):
@@ -353,12 +353,14 @@ async def test_options_one_radio_is_an_error(hass, mock_feeds):
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"radios": {**RADIOS, "rx_host": "127.0.0.1"}}
     )
-    assert result["errors"] == {"radios": "one_radio"}
+    assert result["errors"] == {"base": "one_radio"}
 
 
 def test_radio_settings():
     assert radio_settings({}) is None
     assert radio_settings({"radios": RADIOS}) is None
+    assert radio_settings({"radios": {**RADIOS, "rx_host": "10.0.0.5"}}) is None
+    assert radio_settings({"radios": {**RADIOS, "tx_host": "10.0.0.5"}}) is None
     assert radio_settings(
         {
             "radios": {

@@ -70,9 +70,13 @@ class RadioSettings:
 
 
 def radio_settings(options: Mapping[str, Any]) -> RadioSettings | None:
-    """Return the radio settings, or None if the station has no radios."""
+    """Return the radio settings, or None unless both radios have a host."""
     radios = options.get(CONF_RADIOS)
-    if not radios or not (radios.get(CONF_RX_HOST) or radios.get(CONF_TX_HOST)):
+    if (
+        not radios
+        or not str(radios.get(CONF_RX_HOST, "")).strip()
+        or not str(radios.get(CONF_TX_HOST, "")).strip()
+    ):
         return None
     return RadioSettings(
         rx_host=radios[CONF_RX_HOST],
