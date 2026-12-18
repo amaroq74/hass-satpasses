@@ -10,10 +10,10 @@ DIAL_TOLERANCE was turned by the owner, and moves the position or offset.
 import asyncio
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
@@ -52,6 +52,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _STORAGE_VERSION = 1
 _DIAL_SAVE_DELAY = 10  # seconds; the dial may still be turning
+_MODES = frozenset({"USB", "LSB", "CW", "FM", "AM"})  # the modes sent to a radio
 
 
 class RadioState(StrEnum):
@@ -76,6 +77,7 @@ class _Pretune:
     target: Pass
     uuid: str
     tuning: Tuning
+    tone: float | None
 
     def covers(self, other: _Pretune | None) -> bool:
         """Return whether other is the same tune; a re-predicted pass is the same."""
@@ -84,6 +86,7 @@ class _Pretune:
             and same_pass(self.target, other.target)
             and self.uuid == other.uuid
             and self.tuning == other.tuning
+            and self.tone == other.tone
         )
 
 
@@ -99,17 +102,20 @@ class _Radio:
     fresh: bool = True  # take only a new baseline on the next tick
     sent: int | None = None  # the last frequency sent
     pretuned: _Pretune | None = None  # what the between-pass tune was for
+    configured: tuple[str, str | None] | None = None  # transponder, mode sent
+    toned: tuple[str, float | None] | None = None  # transponder, tone sent
 
 
 @dataclass(frozen=True, slots=True)
 class _Plan:
     """What one tick's task does; decided when the tick starts."""
 
-    transponder: Transponder
+    transponder: Transponder | None  # None: only the signal is sent
     rate: float
     read_rx: bool
     read_tx: bool
     pretune: _Pretune | None  # None during a pass
+    signal: Literal["AOS", "LOS"] | None = None
 
 
 class RadioController:
@@ -146,6 +152,7 @@ class RadioController:
         self._task: asyncio.Task[None] | None = None
         self._following: Pass | None = None  # the pass in progress last tick
         self._rejecting: set[str] = set()
+        self._signalled = False  # AOS was sent and LOS has not been
 
     def _radio(self, name: str, host: str, port: int) -> _Radio:
         client = RigctldClient(host, port, COMMAND_TIMEOUT)
@@ -373,7 +380,7 @@ class RadioController:
         if on:
             self._connect()
         else:
-            await self._async_disconnect()
+            await self._async_disconnect(signal_los=True)
         self._notify()
 
     async def async_set_linked(self, on: bool) -> None:
@@ -476,38 +483,59 @@ class RadioController:
             if radio.connection.take_reconnected():
                 radio.fresh = True
                 radio.pretuned = None
+                radio.configured = None
+                radio.toned = None
         if not self._enabled or self._stopped:
             return
         if self._task is not None and not self._task.done():
             return  # skip this second rather than queue
+        plan = self._tuning_plan(target, in_pass)
+        signal = self._signal_due(in_pass)
+        if plan is None:
+            if signal is None:
+                return
+            plan = _Plan(None, 0.0, False, False, None, signal)
+        else:
+            plan = replace(plan, signal=signal)
+            self._rx.fresh = False
+            self._tx.fresh = False
+        self._task = self._entry.async_create_background_task(
+            self._hass, self._async_tune(plan), f"{DOMAIN} radio tuning"
+        )
+
+    def _tuning_plan(self, target: Pass | None, in_pass: bool) -> _Plan | None:
+        """Return this second's tuning, or None if there is nothing to send."""
+        core = self._core
         t = self.transponder
         if target is None or t is None:
-            return
+            return None
         if in_pass:
             position = core.target_position
             if position is None:
-                return
+                return None
             rate = position.range_rate
             pretune = None
         else:
             if core.aos_range_rate is None:
-                return  # not known yet for a new target pass
+                return None  # not known yet for a new target pass
             rate = core.aos_range_rate
-            pretune = _Pretune(target, t.uuid, self._tuning_for(t))
+            pretune = _Pretune(target, t.uuid, self._tuning_for(t), self.tone)
             if pretune.covers(self._rx.pretuned) and pretune.covers(self._tx.pretuned):
-                return
-        plan = _Plan(
+                return None
+        return _Plan(
             transponder=t,
             rate=rate,
             read_rx=in_pass and self._dial_readable(self._rx),
             read_tx=in_pass and not self._linked and self._dial_readable(self._tx),
             pretune=pretune,
         )
-        self._rx.fresh = False
-        self._tx.fresh = False
-        self._task = self._entry.async_create_background_task(
-            self._hass, self._async_tune(plan), f"{DOMAIN} radio tuning"
-        )
+
+    def _signal_due(self, in_pass: bool) -> Literal["AOS", "LOS"] | None:
+        """Return the signal this second needs; the pass is then marked signalled."""
+        if not self._settings.signal_aos_los or in_pass == self._signalled:
+            return None
+        self._signalled = in_pass
+        return "AOS" if in_pass else "LOS"
 
     @staticmethod
     def _dial_readable(radio: _Radio) -> bool:
@@ -518,9 +546,15 @@ class RadioController:
         for radio, read in ((self._rx, plan.read_rx), (self._tx, plan.read_tx)):
             if not radio.client.connected:
                 continue
+            if plan.transponder is None:
+                if radio is self._rx and plan.signal is not None:
+                    await self._async_signal_radio(radio, plan.signal)
+                continue
             if plan.pretune is not None and plan.pretune.covers(radio.pretuned):
                 continue
             try:
+                if radio is self._rx and plan.signal is not None:
+                    await self._async_signal(radio, plan.signal)
                 await self._async_tune_radio(radio, plan, read)
             except HamlibConnectionError as err:
                 radio.baseline = None
@@ -531,6 +565,7 @@ class RadioController:
 
     async def _async_tune_radio(self, radio: _Radio, plan: _Plan, read: bool) -> None:
         t = plan.transponder
+        assert t is not None
         if read:
             dial = await self._async_get(radio)
             baseline = radio.baseline
@@ -549,15 +584,57 @@ class RadioController:
             uplink = uplink_at(t, tuning)
             if uplink is None:  # a downlink-only transponder: nothing to send
                 radio.sent = None
+                radio.configured = None
                 radio.pretuned = plan.pretune
                 return
             hz = tx_dial(uplink, plan.rate)
+        await self._async_configure(radio, t)
         if not await self._async_set(radio, hz):
             return  # the radio did not move, so its baseline still holds
         radio.sent = hz
         radio.rate = plan.rate
         radio.pretuned = plan.pretune
         radio.baseline = await self._async_get(radio)
+
+    async def _async_configure(self, radio: _Radio, t: Transponder) -> None:
+        """Send the mode, and to the TX the tone, when they are not yet sent."""
+        mode = t.downlink_mode if radio is self._rx else t.uplink_mode
+        mode = mode if mode in _MODES else None
+        if radio.configured != (t.uuid, mode):
+            radio.configured = (t.uuid, mode)
+            if mode is not None:
+                await self._async_report(radio, "M", radio.client.set_mode(mode))
+                radio.fresh = True  # the radio may have moved its dial
+        if radio is self._tx:
+            tone = self._memory_for(t)["tone"]
+            before = None if radio.toned is None else radio.toned[1]
+            if radio.toned != (t.uuid, tone) and (tone is not None or before):
+                radio.toned = (t.uuid, tone)
+                await self._async_report(radio, "C", radio.client.set_tone(tone))
+
+    async def _async_signal(self, radio: _Radio, word: Literal["AOS", "LOS"]) -> None:
+        await self._async_report(radio, word, radio.client.signal(word))
+
+    async def _async_signal_radio(
+        self, radio: _Radio, word: Literal["AOS", "LOS"]
+    ) -> None:
+        """Send a signal alone, as its own step; a lost connection is noted."""
+        try:
+            await self._async_signal(radio, word)
+        except HamlibConnectionError as err:
+            radio.baseline = None
+            radio.connection.lost(err)
+        else:
+            radio.connection.works()
+
+    async def _async_report(self, radio: _Radio, command: str, call: Any) -> None:
+        """Await a command that sets something; a rejection is only logged."""
+        try:
+            await call
+        except (HamlibReportError, HamlibReplyError) as err:
+            self._rejected(radio, command, err)
+        else:
+            self._accepted(radio, command)
 
     @callback
     def _dial_turned(self, radio: _Radio, t: Transponder, dial: int) -> None:
@@ -639,12 +716,21 @@ class RadioController:
             self._core.async_request_tick()
         self._notify()
 
-    async def _async_disconnect(self) -> None:
-        """Stop tuning and close both connections, waiting for them."""
+    async def _async_disconnect(self, signal_los: bool = False) -> None:
+        """Stop tuning and close both connections, waiting for them.
+
+        With signal_los, a pass in progress is ended with LOS first.
+        """
         task = self._task
         if task is not None and not task.done():
             task.cancel()
             await asyncio.wait([task])
+        if signal_los and self._signalled and self._rx.client.connected:
+            try:
+                await self._async_signal(self._rx, "LOS")
+            except HamlibConnectionError as err:
+                _LOGGER.debug("LOS was not sent to the RX radio: %s", err)
+        self._signalled = False
         await asyncio.gather(
             self._rx.connection.async_close(), self._tx.connection.async_close()
         )
@@ -652,6 +738,8 @@ class RadioController:
             radio.baseline = None
             radio.sent = None
             radio.pretuned = None
+            radio.configured = None
+            radio.toned = None
             radio.fresh = True
         self._rejecting.clear()
 

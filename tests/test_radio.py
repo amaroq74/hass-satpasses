@@ -99,8 +99,8 @@ async def test_pretunes_at_aos(hass, freezer, radio_feeds, rx_radio, tx_radio):
     aos_rate = core.aos_range_rate
     rx = rx_dial(downlink_at(t, Tuning()), aos_rate)
     tx = tx_dial(uplink_at(t, Tuning()), aos_rate)
-    assert rx_radio.commands == [f"F {rx}", "f"]
-    assert tx_radio.commands == [f"F {tx}", "f"]
+    assert rx_radio.commands == ["M USB 0", f"F {rx}", "f"]
+    assert tx_radio.commands == ["M LSB 0", f"F {tx}", "f"]
     assert radio.rx_hz == rx
     assert radio.tx_hz == tx
     assert radio.downlink_hz == t.downlink_centre
@@ -212,7 +212,7 @@ async def test_first_second_of_pass_ignores_dial(
     pretuned = rx_dial(
         downlink_at(t, Tuning(2_000, 0)), entry.runtime_data.core.aos_range_rate
     )
-    assert rx_radio.commands == [f"F {pretuned}", "f"]  # no dial reads
+    assert rx_radio.commands == ["M USB 0", f"F {pretuned}", "f"]  # no dial reads
     rx_radio.frequency += 1_000_000
     rx_radio.commands.clear()
     await advance(hass, freezer, item.aos + SECOND)
@@ -269,7 +269,11 @@ async def test_downlink_only_tunes_rx(hass, freezer, radio_feeds, rx_radio, tx_r
     for second in range(1, 4):
         await advance(hass, freezer, now + second * SECOND)
     aos_rate = entry.runtime_data.core.aos_range_rate
-    assert rx_radio.commands == [f"F {rx_dial(t.downlink_centre, aos_rate)}", "f"]
+    assert rx_radio.commands == [
+        "M CW 0",
+        f"F {rx_dial(t.downlink_centre, aos_rate)}",
+        "f",
+    ]
     assert tx_radio.commands == []
     assert radio.tx_hz is None
 
@@ -467,3 +471,153 @@ async def test_skips_busy_tick(hass, freezer, radio_feeds, rx_radio, tx_radio):
     second = rx_dial(downlink_at(t, Tuning()), rate(entry))
     assert rx_radio.commands == ["f", f"F {first}", "f", "f", f"F {second}", "f"]
     assert len(sets(tx_radio)) == 2
+
+
+def sent(server, *words) -> list[str]:
+    """Return the commands a fake radio got that start with one of words."""
+    return [c for c in server.commands if c.split(" ", 1)[0] in words]
+
+
+async def run_seconds(hass, freezer, item, first, last):
+    """Run the timer for each second of the pass from first to last."""
+    for second in range(first, last + 1):
+        await advance(hass, freezer, item.aos + second * SECOND)
+
+
+async def test_modes_sent_on_enable_and_transponder_change(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 10)
+    assert sent(rx_radio, "M") == ["M USB 0"]
+    assert sent(tx_radio, "M") == ["M LSB 0"]
+    rx_radio.commands.clear()
+    tx_radio.commands.clear()
+    await radio.async_set_transponder("ZiJbdMEwj92mqojjtjTN87")  # BPSK
+    await run_seconds(hass, freezer, item, 11, 13)
+    assert sent(rx_radio, "M") == []
+    assert sent(tx_radio, "M") == []
+    await radio.async_set_transponder(RS44_TRANSPONDER)
+    await run_seconds(hass, freezer, item, 14, 15)
+    assert sent(rx_radio, "M") == ["M USB 0"]
+    assert sent(tx_radio, "M") == ["M LSB 0"]
+    rx_radio.commands.clear()
+    await rx_radio.drop()
+    await run_seconds(hass, freezer, item, 16, 25)
+    assert rx_radio.connections == 2
+    assert sent(rx_radio, "M") == ["M USB 0"]
+
+
+async def test_mode_send_skips_the_next_dial_read(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    await advance(hass, freezer, item.aos + 3 * SECOND)
+    assert "f" in rx_radio.commands
+    rx_radio.commands.clear()
+    await radio.async_set_transponder(RS44_BEACON)  # CW
+    await advance(hass, freezer, item.aos + 4 * SECOND)
+    assert sent(rx_radio, "M") == ["M CW 0"]
+    assert rx_radio.commands[0] != "f"  # no dial read after a mode send
+    assert sent(rx_radio, "f") == ["f"]  # only the new baseline
+
+
+async def test_tone_sent_and_cleared(hass, freezer, radio_feeds, rx_radio, tx_radio):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio, target=SO50)
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 3)
+    assert sent(tx_radio, "C", "U") == ["C 670", "U TONE 1"]
+    assert sent(rx_radio, "C", "U") == []
+    tx_radio.commands.clear()
+    await radio.async_set_tone(None)
+    await run_seconds(hass, freezer, item, 4, 5)
+    assert sent(tx_radio, "C", "U") == ["U TONE 0"]
+    assert sent(rx_radio, "C", "U") == []
+
+
+async def test_tone_rejected_keeps_tuning(
+    hass, freezer, radio_feeds, rx_radio, tx_radio, caplog
+):
+    tx_radio.reject = {"C"}
+    _entry, radio, item = await start(hass, rx_radio, tx_radio, target=SO50)
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 5)
+    assert len(sets(tx_radio)) == 6  # enable, then every second
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len([r for r in warnings if "did not accept C" in r.message]) == 1
+    assert radio.tx_connected is True
+
+
+async def test_aos_los_signals(hass, freezer, radio_feeds, rx_radio, tx_radio):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    assert sent(rx_radio, "AOS", "LOS") == []
+    await run_seconds(hass, freezer, item, -1, 3)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    assert sent(tx_radio, "AOS", "LOS") == []
+    await advance(hass, freezer, item.los + SECOND)
+    await advance(hass, freezer, item.los + 2 * SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS"]
+    assert sent(tx_radio, "AOS", "LOS") == []
+
+
+async def test_no_aos_los_with_setting_off(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 3)
+    await advance(hass, freezer, item.los + SECOND)
+    await radio.async_set_enabled(False)
+    assert sent(rx_radio, "AOS", "LOS") == []
+
+
+async def test_enable_mid_pass_sends_aos_and_disable_sends_los(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await advance(hass, freezer, item.aos + 5 * SECOND)
+    await enable(hass, radio)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    await advance(hass, freezer, item.aos + 6 * SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    await radio.async_set_enabled(False)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS"]
+    assert rx_radio.open_connections == 0
+
+
+async def test_disable_with_dead_radio_does_not_raise(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 2)
+    await rx_radio.drop()
+    await radio.async_set_enabled(False)
+    assert radio.state is RadioState.OFF
+
+
+async def test_aos_rejected_by_real_rigctld(
+    hass, freezer, radio_feeds, rx_radio, tx_radio, caplog
+):
+    rx_radio.reject = {"AOS", "LOS"}
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await run_seconds(hass, freezer, item, 1, 4)
+    await advance(hass, freezer, item.los + SECOND)
+    await advance(hass, freezer, item.los + 2 * SECOND)
+    assert len(sets(rx_radio)) >= 5
+    assert radio.rx_connected is True
+    messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert len([m for m in messages if "did not accept AOS" in m]) == 1
+    assert len([m for m in messages if "did not accept LOS" in m]) == 1
