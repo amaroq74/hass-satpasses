@@ -52,6 +52,8 @@ async def test_garbage_readback(rotator, client):
     with pytest.raises(RotctldReplyError):
         await client.get_position()
     assert client.connected
+    rotator.garbage = False
+    await client.set_position(1.0, 2.0)
 
 
 async def test_report_on_readback(rotator, client):
@@ -111,3 +113,13 @@ async def test_second_client_refused(rotator, client):
         await second.stop()
     assert rotator.connections == 2
     assert rotator.open_connections == 1
+
+
+async def test_cancel_closes(rotator, client):
+    rotator.hold = asyncio.Event()
+    task = asyncio.create_task(client.set_position(1.0, 2.0))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not client.connected

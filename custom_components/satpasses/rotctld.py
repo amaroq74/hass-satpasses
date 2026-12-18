@@ -84,18 +84,13 @@ class RotctldClient:
     async def get_position(self) -> tuple[float, float]:
         """Return the rotator's azimuth and elevation."""
         async with self._lock:
-            first = await self._exchange("p\n", 1)
-            if first[0].startswith("RPRT"):
-                raise self._report_error(first[0])
-            try:
-                azimuth = float(first[0])
-            except ValueError as err:
-                raise RotctldReplyError(f"bad azimuth {first[0]!r}") from err
-            (second,) = await self._exchange(None, 1)
+            lines = await self._exchange("p\n", 2, early_stop="RPRT")
+        if lines[0].startswith("RPRT"):
+            raise self._report_error(lines[0])
         try:
-            return azimuth, float(second)
+            return float(lines[0]), float(lines[1])
         except ValueError as err:
-            raise RotctldReplyError(f"bad elevation {second!r}") from err
+            raise RotctldReplyError(f"bad position {lines!r}") from err
 
     async def _report(self, command: str) -> None:
         async with self._lock:
@@ -110,25 +105,43 @@ class RotctldClient:
         except IndexError, ValueError:
             return RotctldReplyError(f"bad reply {line!r}")
 
-    async def _exchange(self, command: str | None, lines: int) -> list[str]:
-        """Send a command, if any, and read reply lines. Hold the lock."""
+    async def _exchange(
+        self, command: str, lines: int, early_stop: str | None = None
+    ) -> list[str]:
+        """Send a command and read reply lines. Hold the lock.
+
+        Stop after the first line if it starts with early_stop. Any abnormal
+        exit, including cancellation, closes the connection, because a reply
+        may still be on its way.
+        """
         if self._reader is None or self._writer is None:
             raise RotctldConnectionError("not connected")
         try:
             async with asyncio.timeout(self._timeout):
-                if command is not None:
-                    self._writer.write(command.encode())
-                    await self._writer.drain()
-                replies = []
-                for _ in range(lines):
+                self._writer.write(command.encode())
+                await self._writer.drain()
+                replies: list[str] = []
+                while len(replies) < lines:
                     line = await self._reader.readline()
                     if not line:
                         raise RotctldConnectionError("connection closed by server")
                     replies.append(line.decode(errors="replace").strip())
+                    if early_stop and replies[0].startswith(early_stop):
+                        break
                 return replies
-        except RotctldConnectionError:
-            await self.close()
+        except BaseException as err:
+            self._abort()
+            if isinstance(err, RotctldConnectionError):
+                raise
+            if isinstance(err, OSError | TimeoutError):
+                raise RotctldConnectionError(
+                    f"rotctld command failed: {err!r}"
+                ) from err
             raise
-        except (OSError, TimeoutError) as err:
-            await self.close()
-            raise RotctldConnectionError(f"rotctld command failed: {err!r}") from err
+
+    def _abort(self) -> None:
+        """Drop the connection at once."""
+        writer = self._writer
+        self._reader = self._writer = None
+        if writer is not None:
+            writer.close()

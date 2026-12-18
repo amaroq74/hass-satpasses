@@ -78,7 +78,7 @@ class FakeRotctld:
     def _reply(self, command: str) -> str:
         if command == "p":
             if self.garbage:
-                return "nonsense\n"
+                return "nonsense\n12.0\n"
             if self.report:
                 return f"RPRT {self.report}\n"
             return f"{self.position[0]}\n{self.position[1]}\n"
