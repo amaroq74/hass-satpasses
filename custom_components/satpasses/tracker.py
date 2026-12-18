@@ -237,6 +237,10 @@ class AntennaTracker:
             ) from err
         finally:
             await self._async_disconnect()
+            # Auto track may have been turned on again while S was sent; its
+            # connect was skipped because this connection was open.
+            if self._enabled and not self._stopped:
+                self._start_connect()
             self._notify()
 
     async def _async_save(self) -> None:

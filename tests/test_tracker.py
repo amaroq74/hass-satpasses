@@ -423,6 +423,22 @@ async def test_stop_rotator_while_off(hass, freezer, mock_feeds, rotator):
     await wait_until(lambda: rotator.open_connections == 0)
 
 
+async def test_enable_during_stop_reconnects(hass, freezer, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    rotator.hold = asyncio.Event()
+    stop = hass.async_create_task(tracker.async_stop_rotator())
+    await wait_until(lambda: rotator.commands == ["S"])
+    await tracker.async_set_enabled(True)  # while S is unanswered
+    rotator.hold.set()
+    await stop
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert tracker.enabled is True
+    assert tracker.connected is True
+    assert tracker.state is TrackingState.WAITING
+    assert rotator.commands[1:2] == [aos_command(item)]
+
+
 async def test_stop_unreachable(hass, freezer, mock_feeds, rotator):
     _entry, tracker = await setup_station(hass, rotator)
     await enable(hass, tracker)
