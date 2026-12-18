@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import (
 from sgp4.io import fix_checksum
 
 from custom_components.satpasses.const import AMSAT_URL, DOMAIN, SATNOGS_URL
+from tests.fake_rotctld import FakeRotctld
 
 START = "2026-12-17 00:00:00+00:00"
 NEXT_PASS = "sensor.satellite_passes_next_pass"
@@ -76,3 +77,12 @@ async def advance(hass: HomeAssistant, freezer, moment: str | datetime) -> None:
 def renumber(line: str, norad_id: int) -> str:
     """Return an element line changed to belong to another satellite."""
     return fix_checksum(f"{line[:2]}{norad_id:05d}{line[7:68]}")
+
+
+@pytest.fixture
+async def rotator(socket_enabled):
+    """Run a fake rotctld server for the test."""
+    server = FakeRotctld()
+    await server.start()
+    yield server
+    await server.close()
