@@ -2,6 +2,7 @@
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .const import rotator_settings
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
@@ -16,6 +17,18 @@ TRACKER_PLATFORMS = [
     Platform.SELECT,
     Platform.SWITCH,
 ]
+# The translation keys, and unique ID suffixes, of the tracker entities.
+TRACKER_KEYS = {
+    "auto_track",
+    "target",
+    "stop",
+    "rotator_connected",
+    "tracking_state",
+    "target_azimuth",
+    "target_elevation",
+    "antenna_azimuth",
+    "antenna_elevation",
+}
 
 
 def _platforms(entry: SatPassesConfigEntry) -> list[Platform]:
@@ -38,11 +51,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
         # reloaded station connects: the server takes only one client.
         entry.async_on_unload(tracker.async_stop)
         await tracker.async_start()
+    else:
+        await _async_forget_tracker(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     notifier = PassNotifier(hass, entry, coordinator)
     entry.async_on_unload(notifier.async_stop)
     await notifier.async_start()
     return True
+
+
+async def _async_forget_tracker(
+    hass: HomeAssistant, entry: SatPassesConfigEntry
+) -> None:
+    """Delete a removed rotator's settings and entities.
+
+    Otherwise a rotator set again later would start with Auto track on.
+    """
+    await tracker_store(hass, entry.entry_id).async_remove()
+    registry = er.async_get(hass)
+    unique_ids = {f"{entry.entry_id}_{key}" for key in TRACKER_KEYS}
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if item.unique_id in unique_ids:
+            registry.async_remove(item.entity_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -> bool:

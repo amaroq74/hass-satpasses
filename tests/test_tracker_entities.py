@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.util import dt as dt_util
 
@@ -13,7 +14,7 @@ from custom_components.satpasses.const import AMSAT_URL, SATNOGS_URL
 from custom_components.satpasses.coordinator import pass_as_dict
 from custom_components.satpasses.diagnostics import async_get_config_entry_diagnostics
 from custom_components.satpasses.pointing import display_azimuth, position_at
-from custom_components.satpasses.tracker import TrackingState
+from custom_components.satpasses.tracker import TrackingState, tracker_store
 
 from .conftest import (
     START,
@@ -283,3 +284,31 @@ async def test_unload_removes_entities(hass, mock_feeds, rotator):
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(SWITCH).state == STATE_UNAVAILABLE
+
+
+async def test_removing_host_forgets_tracker(hass, hass_storage, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    await enable(hass, tracker)
+    rotator_options = entry.options["rotator"]
+    registry = er.async_get(hass)
+    assert all(registry.async_get(entity_id) for entity_id in ALL)
+
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "rotator": {**rotator_options, "host": ""}}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert tracker_store(hass, entry.entry_id).key not in hass_storage
+    for entity_id in ALL:
+        assert registry.async_get(entity_id) is None
+        assert hass.states.get(entity_id) is None
+    assert hass.states.get("sensor.satellite_passes_next_pass") is not None
+
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "rotator": rotator_options}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.tracker.enabled is False
+    assert hass.states.get(SWITCH).state == STATE_OFF
+    assert rotator.connections == 1
