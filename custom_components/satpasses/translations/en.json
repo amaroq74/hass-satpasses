@@ -105,6 +105,9 @@
       "target_elevation": {
         "name": "Target elevation"
       },
+      "tracked_satellite": {
+        "name": "Tracked satellite"
+      },
       "antenna_azimuth": {
         "name": "Antenna azimuth"
       },

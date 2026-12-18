@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator, pass_as_dict
-from .entity import TrackerEntity, station_device_info
+from .entity import CoreEntity, TrackerEntity, station_device_info
 from .pointing import display_elevation, rotator_azimuth
 from .tracker import AntennaTracker, TrackingState
 
@@ -30,11 +30,15 @@ async def async_setup_entry(
         NextPassSensor(entry.runtime_data),
         DataAgeSensor(entry.runtime_data),
     ]
+    if (core := entry.runtime_data.core) is not None:
+        entities += [
+            TargetAzimuthSensor(entry, core),
+            TargetElevationSensor(entry, core),
+            TrackedSatelliteSensor(entry, core),
+        ]
     if (tracker := entry.runtime_data.tracker) is not None:
         entities += [
             TrackingStateSensor(entry, tracker),
-            TargetAzimuthSensor(entry, tracker),
-            TargetElevationSensor(entry, tracker),
             AntennaAzimuthSensor(entry, tracker),
             AntennaElevationSensor(entry, tracker),
         ]
@@ -116,11 +120,23 @@ class TrackingStateSensor(TrackerEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the pass being followed or waited for."""
-        target = self._tracker.target_pass
+        target = self._tracker.core.target_pass
         return {"target": pass_as_dict(target) if target else None}
 
 
-class _AngleSensor(TrackerEntity, SensorEntity):
+class TrackedSatelliteSensor(CoreEntity, SensorEntity):
+    """Name of the satellite whose pass is followed or waited for."""
+
+    _attr_translation_key = "tracked_satellite"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the satellite's name, or None with no target pass."""
+        target = self._core.target_pass
+        return None if target is None else target.satellite
+
+
+class _AngleSensor(SensorEntity):
     """An angle with two decimals; azimuths in (-180, 180], due south 180.
 
     Only elevations have a state class: long-term statistics would average
@@ -131,7 +147,7 @@ class _AngleSensor(TrackerEntity, SensorEntity):
     _attr_suggested_display_precision = 2
 
 
-class TargetAzimuthSensor(_AngleSensor):
+class TargetAzimuthSensor(CoreEntity, _AngleSensor):
     """Azimuth of the target satellite, or of its AOS before the pass."""
 
     _attr_translation_key = "target_azimuth"
@@ -139,11 +155,11 @@ class TargetAzimuthSensor(_AngleSensor):
     @property
     def native_value(self) -> float | None:
         """Return the azimuth in (-180, 180], as it is sent to the rotator."""
-        position = self._tracker.target_position
+        position = self._core.target_position
         return None if position is None else rotator_azimuth(position.azimuth)
 
 
-class TargetElevationSensor(_AngleSensor):
+class TargetElevationSensor(CoreEntity, _AngleSensor):
     """Elevation of the target satellite, or 0 before the pass."""
 
     _attr_translation_key = "target_elevation"
@@ -152,11 +168,11 @@ class TargetElevationSensor(_AngleSensor):
     @property
     def native_value(self) -> float | None:
         """Return the elevation."""
-        position = self._tracker.target_position
+        position = self._core.target_position
         return None if position is None else display_elevation(position.elevation)
 
 
-class _AntennaSensor(_AngleSensor):
+class _AntennaSensor(TrackerEntity, _AngleSensor):
     """An angle read back from the rotator."""
 
     @property

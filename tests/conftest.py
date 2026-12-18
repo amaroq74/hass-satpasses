@@ -20,7 +20,12 @@ from custom_components.satpasses.const import (
     SATNOGS_URL,
     TRANSMITTERS_URL,
 )
-from custom_components.satpasses.pointing import choose_target
+from custom_components.satpasses.pointing import (
+    choose_target,
+    position_at,
+    rotator_azimuth,
+    rotator_elevation,
+)
 from custom_components.satpasses.predictor import Pass
 from tests.fake_rigctld import FakeRigctld
 from tests.fake_rotctld import FakeRotctld
@@ -170,7 +175,7 @@ async def wait_until(condition) -> None:
 
 
 def next_target(entry, norad_id: int | None = None) -> Pass:
-    """Return the pass the tracker should follow now."""
+    """Return the pass the core should follow now."""
     coordinator = entry.runtime_data
     found = choose_target(
         coordinator.data.passes,
@@ -181,3 +186,25 @@ def next_target(entry, norad_id: int | None = None) -> Pass:
     )
     assert found is not None
     return found
+
+
+def aos_command(item: Pass) -> str:
+    """Return the command that points the antenna at a pass's AOS."""
+    return f"P {rotator_azimuth(item.aos_azimuth):.2f} 0.00"
+
+
+def position_command(entry, item: Pass, moment: datetime) -> str:
+    """Return the command that points the antenna at a pass at moment."""
+    coordinator = entry.runtime_data
+    position = position_at(
+        coordinator.elements_for(item.norad_id), coordinator.station, moment
+    )
+    assert position is not None
+    azimuth = rotator_azimuth(position.azimuth)
+    elevation = rotator_elevation(position.elevation)
+    return f"P {azimuth:.2f} {elevation:.2f}"
+
+
+def positions(rotator) -> list[str]:
+    """Return the position commands the fake rotator received."""
+    return [command for command in rotator.commands if command.startswith("P ")]

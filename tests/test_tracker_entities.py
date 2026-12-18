@@ -39,6 +39,7 @@ TARGET_AZ = "sensor.satellite_passes_target_azimuth"
 TARGET_EL = "sensor.satellite_passes_target_elevation"
 ANTENNA_AZ = "sensor.satellite_passes_antenna_azimuth"
 ANTENNA_EL = "sensor.satellite_passes_antenna_elevation"
+TRACKED = "sensor.satellite_passes_tracked_satellite"
 ALL = [
     SWITCH,
     SELECT,
@@ -92,7 +93,8 @@ async def test_switch_turns_tracking_on_and_off(hass, mock_feeds, rotator):
 
 
 async def test_target_options(hass, mock_feeds, rotator):
-    _entry, tracker = await setup_station(hass, rotator)
+    entry, _tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     state = hass.states.get(SELECT)
     assert state.attributes["options"] == ["Next pass", "ISS", "RS-44"]
     assert state.state == "Next pass"
@@ -102,7 +104,7 @@ async def test_target_options(hass, mock_feeds, rotator):
         {"entity_id": SELECT, "option": "RS-44"},
         blocking=True,
     )
-    assert tracker.target_satellite == 44909
+    assert core.target_satellite == 44909
     assert hass.states.get(SELECT).state == "RS-44"
     await hass.services.async_call(
         "select",
@@ -110,7 +112,7 @@ async def test_target_options(hass, mock_feeds, rotator):
         {"entity_id": SELECT, "option": "Next pass"},
         blocking=True,
     )
-    assert tracker.target_satellite is None
+    assert core.target_satellite is None
 
 
 async def test_target_options_follow_orbital_data(
@@ -137,9 +139,10 @@ async def test_target_duplicate_names(hass, aioclient_mock, amsat_text, rotator)
     ]
     aioclient_mock.get(AMSAT_URL, text=amsat_text + "\n".join(copy) + "\n")
     aioclient_mock.get(SATNOGS_URL, json=[])
-    _entry, tracker = await setup_station(
+    entry, _tracker = await setup_station(
         hass, rotator, satellites=[25544, 44909, 44910]
     )
+    core = entry.runtime_data.core
     options = hass.states.get(SELECT).attributes["options"]
     assert options == ["Next pass", "ISS", "RS-44 (44909)", "RS-44 (44910)"]
     await hass.services.async_call(
@@ -148,7 +151,7 @@ async def test_target_duplicate_names(hass, aioclient_mock, amsat_text, rotator)
         {"entity_id": SELECT, "option": "RS-44 (44910)"},
         blocking=True,
     )
-    assert tracker.target_satellite == 44910
+    assert core.target_satellite == 44910
 
 
 async def test_stop_button(hass, mock_feeds, rotator):
@@ -215,7 +218,8 @@ async def test_tracking_state_sensor(hass, freezer, mock_feeds, rotator):
     await advance(hass, freezer, item.aos + SECOND)
     state = hass.states.get(STATE)
     assert state.state == "tracking"
-    assert state.attributes["target"] == pass_as_dict(tracker.target_pass)
+    target = entry.runtime_data.core.target_pass
+    assert state.attributes["target"] == pass_as_dict(target)
     assert tracker.state is TrackingState.TRACKING
 
 
@@ -251,10 +255,10 @@ async def test_position_sensors(hass, freezer, mock_feeds, rotator):
 
 
 async def test_target_sensors_unknown_when_idle(hass, freezer, mock_feeds, rotator):
-    _entry, tracker = await setup_station(
+    entry, tracker = await setup_station(
         hass, rotator, satellites=[25544, MISSING_SATELLITE]
     )
-    await tracker.async_set_target(MISSING_SATELLITE)
+    await entry.runtime_data.core.async_set_target(MISSING_SATELLITE)
     await enable(hass, tracker)
     await advance(hass, freezer, dt_util.utcnow() + SECOND)
     assert hass.states.get(STATE).state == "idle"
@@ -338,6 +342,17 @@ async def test_diagnostics_without_rotator(hass, mock_feeds):
     assert result["tracker"] is None
 
 
+async def test_diagnostics_core(hass, mock_feeds, rotator):
+    entry, _tracker = await setup_station(hass, rotator)
+    await entry.runtime_data.core.async_set_target(44909)
+    await hass.async_block_till_done()
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["core"] == {"target_satellite": 44909, "in_pass": False}
+    entry = await setup_entry(hass)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["core"] is None
+
+
 async def test_unload_removes_entities(hass, mock_feeds, rotator):
     entry, _tracker = await setup_station(hass, rotator)
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -361,6 +376,7 @@ async def test_removing_host_forgets_tracker(hass, hass_storage, mock_feeds, rot
     for entity_id in ALL:
         assert registry.async_get(entity_id) is None
         assert hass.states.get(entity_id) is None
+    assert registry.async_get(TRACKED) is None
     assert hass.states.get("sensor.satellite_passes_next_pass") is not None
 
     hass.config_entries.async_update_entry(
@@ -371,3 +387,50 @@ async def test_removing_host_forgets_tracker(hass, hass_storage, mock_feeds, rot
     assert entry.runtime_data.tracker.enabled is False
     assert hass.states.get(SWITCH).state == STATE_OFF
     assert rotator.connections == 1
+
+
+async def test_tracked_satellite_sensor(hass, freezer, mock_feeds, rotator):
+    entry, _tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    other = 25544 if item.norad_id == 44909 else 44909
+    assert hass.states.get(TRACKED).state == item.satellite
+    await advance(hass, freezer, item.aos + SECOND)
+    assert hass.states.get(TRACKED).state == item.satellite
+    await entry.runtime_data.core.async_set_target(other)
+    await hass.async_block_till_done()
+    expected = next_target(entry, other)
+    assert expected.satellite != item.satellite
+    assert hass.states.get(TRACKED).state == expected.satellite
+
+
+async def test_tracked_satellite_unknown_without_target(
+    hass, freezer, mock_feeds, rotator
+):
+    entry, _tracker = await setup_station(
+        hass, rotator, satellites=[25544, MISSING_SATELLITE]
+    )
+    await entry.runtime_data.core.async_set_target(MISSING_SATELLITE)
+    await hass.async_block_till_done()
+    assert hass.states.get(TRACKED).state == STATE_UNKNOWN
+
+
+async def test_entity_ids_unchanged(hass, mock_feeds, rotator):
+    entry, _tracker = await setup_station(hass, rotator)
+    registry = er.async_get(hass)
+    keys = {
+        SWITCH: "auto_track",
+        SELECT: "target",
+        BUTTON: "stop",
+        CONNECTED: "rotator_connected",
+        STATE: "tracking_state",
+        TARGET_AZ: "target_azimuth",
+        TARGET_EL: "target_elevation",
+        ANTENNA_AZ: "antenna_azimuth",
+        ANTENNA_EL: "antenna_elevation",
+    }
+    assert set(keys) == set(ALL)
+    for entity_id, key in keys.items():
+        item = registry.async_get(entity_id)
+        assert item is not None, entity_id
+        assert item.unique_id == f"{entry.entry_id}_{key}"
+        assert hass.states.get(entity_id) is not None

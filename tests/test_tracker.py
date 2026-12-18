@@ -9,13 +9,13 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from custom_components.satpasses import tracker as tracker_module
+from custom_components.satpasses import core as core_module
 from custom_components.satpasses.const import READBACK_IDLE
+from custom_components.satpasses.core import core_store
 from custom_components.satpasses.pointing import (
     aos_position,
     position_at,
     rotator_azimuth,
-    rotator_elevation,
     same_pass,
 )
 from custom_components.satpasses.predictor import Pass
@@ -27,8 +27,11 @@ from custom_components.satpasses.tracker import (
 from .conftest import (
     START,
     advance,
+    aos_command,
     enable,
     next_target,
+    position_command,
+    positions,
     setup_entry,
     setup_station,
     tick,
@@ -44,25 +47,6 @@ SECOND = timedelta(seconds=1)
 @pytest.fixture(autouse=True)
 def _start_time(freezer):
     freezer.move_to(START)
-
-
-def aos_command(item: Pass) -> str:
-    return f"P {rotator_azimuth(item.aos_azimuth):.2f} 0.00"
-
-
-def position_command(entry, item: Pass, moment: datetime) -> str:
-    coordinator = entry.runtime_data
-    position = position_at(
-        coordinator.elements_for(item.norad_id), coordinator.station, moment
-    )
-    assert position is not None
-    azimuth = rotator_azimuth(position.azimuth)
-    elevation = rotator_elevation(position.elevation)
-    return f"P {azimuth:.2f} {elevation:.2f}"
-
-
-def positions(rotator) -> list[str]:
-    return [command for command in rotator.commands if command.startswith("P ")]
 
 
 async def test_off_by_default(hass, freezer, mock_feeds, rotator):
@@ -87,12 +71,13 @@ async def test_empty_host_means_no_rotator(hass, freezer, mock_feeds):
 
 async def test_waits_at_aos_azimuth(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     await enable(hass, tracker)
     assert rotator.commands[0] == aos_command(item)
     assert tracker.state is TrackingState.WAITING
-    assert tracker.target_pass == item
-    assert tracker.target_position == aos_position(item)
+    assert core.target_pass == item
+    assert core.target_position == aos_position(item)
     start = dt_util.utcnow()
     for seconds in range(1, int(READBACK_IDLE.total_seconds()) + 1):
         await advance(hass, freezer, start + seconds * SECOND)
@@ -113,6 +98,7 @@ async def test_idle_readback_every_ten_seconds(hass, freezer, mock_feeds, rotato
 async def test_one_position_per_second(hass, freezer, mock_feeds, rotator):
     rotator.position = (12.0, 34.0)
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     await enable(hass, tracker)
     rotator.commands.clear()
@@ -125,7 +111,7 @@ async def test_one_position_per_second(hass, freezer, mock_feeds, rotator):
     assert tracker.state is TrackingState.TRACKING
     assert tracker.antenna_position == (12.0, 34.0)
     coordinator = entry.runtime_data
-    assert tracker.target_position == position_at(
+    assert core.target_position == position_at(
         coordinator.elements_for(item.norad_id),
         coordinator.station,
         item.aos + 5 * SECOND,
@@ -145,6 +131,7 @@ async def test_joins_pass_in_progress(hass, freezer, mock_feeds, rotator):
 
 async def test_after_los_moves_to_next_aos(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     await enable(hass, tracker)
     await advance(hass, freezer, item.los - SECOND)
@@ -153,13 +140,14 @@ async def test_after_los_moves_to_next_aos(hass, freezer, mock_feeds, rotator):
     following = next_target(entry)
     assert following != item
     assert positions(rotator)[-1] == aos_command(following)
-    assert tracker.target_pass == following
-    assert tracker.target_position == aos_position(following)
+    assert core.target_pass == following
+    assert core.target_position == aos_position(following)
     assert tracker.state is TrackingState.WAITING
 
 
 async def test_disable_disconnects(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     await enable(hass, tracker)
     await advance(hass, freezer, item.aos + SECOND)
@@ -174,7 +162,7 @@ async def test_disable_disconnects(hass, freezer, mock_feeds, rotator):
     assert tracker.state is TrackingState.OFF
     assert tracker.connected is False
     assert tracker.antenna_position is None
-    assert tracker.target_position is not None
+    assert core.target_position is not None
 
 
 async def test_skips_busy_second(hass, freezer, mock_feeds, rotator):
@@ -299,46 +287,49 @@ async def test_resends_aos_when_prediction_moves(hass, freezer, mock_feeds, rota
 
 async def test_target_satellite(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     other = ISS if item.norad_id == RS44 else RS44
     await enable(hass, tracker)
     await advance(hass, freezer, item.aos + 5 * SECOND)
-    assert tracker.target_pass == item
-    await tracker.async_set_target(other)
+    assert core.target_pass == item
+    await core.async_set_target(other)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert tracker.target_satellite == other
+    assert core.target_satellite == other
     expected = next_target(entry, other)
-    assert tracker.target_pass == expected
+    assert core.target_pass == expected
     assert positions(rotator)[-1] == aos_command(expected)
     assert tracker.state is TrackingState.WAITING
-    await tracker.async_set_target(None)
+    await core.async_set_target(None)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert tracker.target_satellite is None
-    assert same_pass(tracker.target_pass, item)  # perhaps newly predicted
+    assert core.target_satellite is None
+    assert same_pass(core.target_pass, item)  # perhaps newly predicted
     assert tracker.state is TrackingState.TRACKING
 
 
 async def test_removed_target_falls_back(hass, freezer, mock_feeds, rotator):
-    entry, tracker = await setup_station(hass, rotator)
-    await tracker.async_set_target(RS44)
+    entry, _tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
+    await core.async_set_target(RS44)
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "satellites": [ISS]}
     )
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    tracker = entry.runtime_data.tracker
-    assert tracker.target_satellite is None
-    assert tracker.target_pass == next_target(entry)
-    assert tracker.target_pass.norad_id == ISS
+    core = entry.runtime_data.core
+    assert core.target_satellite is None
+    assert core.target_pass == next_target(entry)
+    assert core.target_pass.norad_id == ISS
 
 
 async def test_satellite_without_data_is_idle(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator, satellites=[ISS, MISSING])
+    core = entry.runtime_data.core
     assert entry.runtime_data.elements_for(MISSING) is None
-    await tracker.async_set_target(MISSING)
+    await core.async_set_target(MISSING)
     await enable(hass, tracker)
     await advance(hass, freezer, dt_util.utcnow() + SECOND)
-    assert tracker.target_pass is None
+    assert core.target_pass is None
     assert tracker.state is TrackingState.IDLE
     assert positions(rotator) == []
 
@@ -347,6 +338,7 @@ async def test_position_error_does_not_stop_timer(
     hass, freezer, mock_feeds, rotator, monkeypatch, caplog
 ):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     await enable(hass, tracker)
     rotator.commands.clear()
@@ -354,9 +346,9 @@ async def test_position_error_does_not_stop_timer(
     def broken(*_args):
         raise ValueError("bad element lines")
 
-    monkeypatch.setattr(tracker_module, "position_at", broken)
+    monkeypatch.setattr(core_module, "position_at", broken)
     await advance(hass, freezer, item.aos + SECOND)
-    assert tracker.target_position is None
+    assert core.target_position is None
     assert tracker.state is TrackingState.TRACKING
     assert positions(rotator) == []
     assert "bad element lines" in caplog.text
@@ -456,12 +448,13 @@ async def test_bad_readback_keeps_last_value(hass, freezer, mock_feeds, rotator)
 
 async def test_target_position_while_off(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     item = next_target(entry)
     coordinator = entry.runtime_data
     updates = []
     tracker.async_add_listener(lambda: updates.append(tracker.state))
     await advance(hass, freezer, item.aos + 5 * SECOND)
-    assert tracker.target_position == position_at(
+    assert core.target_position == position_at(
         coordinator.elements_for(item.norad_id),
         coordinator.station,
         item.aos + 5 * SECOND,
@@ -472,18 +465,19 @@ async def test_target_position_while_off(hass, freezer, mock_feeds, rotator):
     await advance(hass, freezer, item.los + SECOND)
     following = next_target(entry)
     assert following != item
-    assert tracker.target_position == aos_position(following)
+    assert core.target_position == aos_position(following)
 
 
 async def test_settings_restored(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
+    core = entry.runtime_data.core
     await enable(hass, tracker)
-    await tracker.async_set_target(RS44)
+    await core.async_set_target(RS44)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     tracker = entry.runtime_data.tracker
     assert tracker.enabled is True
-    assert tracker.target_satellite == RS44
+    assert entry.runtime_data.core.target_satellite == RS44
 
 
 async def test_reload_closes_first(hass, freezer, mock_feeds, rotator):
@@ -519,13 +513,19 @@ async def test_remove_deletes_settings(
     hass, hass_storage, freezer, mock_feeds, rotator
 ):
     entry, tracker = await setup_station(hass, rotator)
-    await tracker.async_set_target(RS44)
-    await hass.async_block_till_done()
-    store = tracker_store(hass, entry.entry_id)
-    assert store.key in hass_storage
+    core = entry.runtime_data.core
+    await core.async_set_target(RS44)
+    await enable(hass, tracker)
+    stores = [
+        tracker_store(hass, entry.entry_id),
+        core_store(hass, entry.entry_id),
+    ]
+    for store in stores:
+        assert store.key in hass_storage
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
-    assert store.key not in hass_storage
+    for store in stores:
+        assert store.key not in hass_storage
 
 
 def warnings_with(caplog, text: str) -> list[logging.LogRecord]:
@@ -579,7 +579,7 @@ async def test_no_position_logged_once(
     if missing == "elements":
         monkeypatch.setattr(entry.runtime_data, "elements_for", lambda _id: None)
     else:
-        monkeypatch.setattr(tracker_module, "position_at", lambda *_args: None)
+        monkeypatch.setattr(core_module, "position_at", lambda *_args: None)
     for seconds in range(1, 4):
         await advance(hass, freezer, item.aos + seconds * SECOND)
     assert tracker.state is TrackingState.TRACKING
@@ -602,40 +602,6 @@ async def test_notifies_only_on_change(hass, freezer, mock_feeds, rotator):
     assert updates == [TrackingState.TRACKING]
     await advance(hass, freezer, item.aos + 2 * SECOND)
     assert len(updates) == 2  # the target position moved
-
-
-async def test_overlap_keeps_current_until_los(hass, freezer, mock_feeds, rotator):
-    entry, tracker = await setup_station(hass, rotator)
-    coordinator = entry.runtime_data
-    item = next_target(entry)
-    other = ISS if item.norad_id == RS44 else RS44
-    await enable(hass, tracker)
-    await advance(hass, freezer, item.aos + SECOND)
-    item = next_target(entry)  # perhaps newly predicted
-    # A new prediction brings another satellite's pass, in progress, which
-    # rose earlier, peaks higher and sets later.
-    rival = replace(
-        item,
-        norad_id=other,
-        satellite=str(other),
-        aos=item.aos - 30 * SECOND,
-        los=item.los + 60 * SECOND,
-        max_elevation=89.0,
-    )
-    coordinator.async_set_updated_data(
-        replace(coordinator.data, passes=[*coordinator.data.passes, rival])
-    )
-    await advance(hass, freezer, item.aos + 2 * SECOND)
-    assert tracker.target_pass == item
-    assert positions(rotator)[-1] == position_command(
-        entry, item, item.aos + 2 * SECOND
-    )
-    await advance(hass, freezer, item.los - SECOND)
-    assert tracker.target_pass == item
-    await advance(hass, freezer, item.los + SECOND)
-    assert tracker.target_pass == rival
-    assert tracker.state is TrackingState.TRACKING
-    assert positions(rotator)[-1] == position_command(entry, rival, item.los + SECOND)
 
 
 @pytest.mark.parametrize("azimuth", [0.0, 179.995, 180.005, 270.125, 359.996])

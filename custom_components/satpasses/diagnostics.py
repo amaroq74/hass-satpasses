@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
     """
     coordinator = entry.runtime_data
     elements = coordinator.orbital_data.elements
+    core = coordinator.core
     tracker = coordinator.tracker
     last_success = coordinator.orbital_data.last_success
     return {
@@ -38,6 +39,11 @@ async def async_get_config_entry_diagnostics(
             for norad_id in coordinator.tracked
         ],
         "pass_count": len(coordinator.data.passes),
+        "core": core
+        and {
+            "target_satellite": core.target_satellite,
+            "in_pass": core.in_pass,
+        },
         "tracker": tracker
         and {
             "state": tracker.state.value,
