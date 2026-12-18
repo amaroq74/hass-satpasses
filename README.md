@@ -148,6 +148,16 @@ itself when it is solved.
 Rotator and rig control, Doppler, maps, live position tracking and naked-eye
 visibility.
 
+## Releasing
+
+1. Set `version` in `custom_components/satpasses/manifest.json`, for example
+   `0.2.0`, and commit it to `main`.
+2. Tag that commit with the same version and push the tag:
+   `git tag v0.2.0 && git push origin v0.2.0`.
+
+The Release workflow checks that the tag matches the manifest and publishes a
+GitHub release. HACS then offers it as an update.
+
 ## License
 
 [GPLv3](LICENSE)
