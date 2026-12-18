@@ -556,7 +556,14 @@ async def test_aos_los_signals(hass, freezer, radio_feeds, rx_radio, tx_radio):
     )
     await enable(hass, radio)
     assert sent(rx_radio, "AOS", "LOS") == []
-    await run_seconds(hass, freezer, item, -1, 3)
+    await run_seconds(hass, freezer, item, -2, -1)
+    assert sent(rx_radio, "AOS", "LOS") == []
+    await advance(hass, freezer, item.aos + SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    assert rx_radio.commands.index("AOS") < rx_radio.commands.index(
+        sets(rx_radio)[-1]
+    )  # AOS goes out before this second's frequency
+    await run_seconds(hass, freezer, item, 2, 3)
     assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
     assert sent(tx_radio, "AOS", "LOS") == []
     await advance(hass, freezer, item.los + SECOND)
@@ -621,3 +628,79 @@ async def test_aos_rejected_by_real_rigctld(
     messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len([m for m in messages if "did not accept AOS" in m]) == 1
     assert len([m for m in messages if "did not accept LOS" in m]) == 1
+
+
+async def test_aos_waits_for_the_rx_radio_and_pairs_with_los(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await rx_radio.drop()
+    await run_seconds(hass, freezer, item, 1, 3)
+    assert radio.rx_connected is False
+    assert sent(rx_radio, "AOS", "LOS") == []
+    assert sets(tx_radio)  # the other radio is still tuned
+    await advance(hass, freezer, item.aos + 9 * SECOND)
+    assert rx_radio.connections == 2
+    await advance(hass, freezer, item.aos + 10 * SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    await advance(hass, freezer, item.los + SECOND)
+    await advance(hass, freezer, item.los + 2 * SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS"]
+
+
+async def test_no_los_without_a_delivered_aos(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await enable(hass, radio)
+    await rx_radio.drop()
+    await run_seconds(hass, freezer, item, 1, 3)
+    await rx_radio.close()  # the RX radio stays away for the whole pass
+    await advance(hass, freezer, item.los + SECOND)
+    await advance(hass, freezer, item.los + 2 * SECOND)
+    assert sent(rx_radio, "AOS", "LOS") == []
+
+
+async def test_disable_in_flight_still_sends_los(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    _entry, radio, item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    rx_radio.hold = asyncio.Event()
+    await tick(hass, freezer, item.aos + 3 * SECOND)
+    await wait_until(lambda: len(rx_radio.commands) == 1)  # a read is in flight
+    off = hass.async_create_task(radio.async_set_enabled(False))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert not off.done()
+    rx_radio.hold.set()
+    await off
+    assert sent(rx_radio, "LOS") == ["LOS"]
+    assert rx_radio.commands[-1] == "LOS"
+    assert rx_radio.open_connections == 0
+
+
+async def test_target_change_between_passes_sends_los_then_aos(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    freezer.move_to("2026-12-20 15:03:00+00:00")  # ISS and RS-44 overlap
+    entry, radio, _item = await start(
+        hass, rx_radio, tx_radio, radios={"signal_aos_los": True}
+    )
+    core = entry.runtime_data.core
+    await enable(hass, radio)
+    now = dt_util.utcnow()
+    await advance(hass, freezer, now + SECOND)
+    assert core.in_pass
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS"]
+    await core.async_set_target(ISS)
+    await advance(hass, freezer, now + 2 * SECOND)
+    assert core.target_pass.norad_id == ISS
+    assert sent(rx_radio, "AOS", "LOS") == ["AOS", "LOS", "AOS"]

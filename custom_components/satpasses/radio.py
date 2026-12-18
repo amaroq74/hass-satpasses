@@ -115,7 +115,7 @@ class _Plan:
     read_rx: bool
     read_tx: bool
     pretune: _Pretune | None  # None during a pass
-    signal: Literal["AOS", "LOS"] | None = None
+    signals: tuple[tuple[Literal["AOS", "LOS"], Pass | None], ...] = ()
 
 
 class RadioController:
@@ -152,7 +152,7 @@ class RadioController:
         self._task: asyncio.Task[None] | None = None
         self._following: Pass | None = None  # the pass in progress last tick
         self._rejecting: set[str] = set()
-        self._signalled = False  # AOS was sent and LOS has not been
+        self._delivered: Pass | None = None  # the pass RX was sent AOS for
 
     def _radio(self, name: str, host: str, port: int) -> _Radio:
         client = RigctldClient(host, port, COMMAND_TIMEOUT)
@@ -490,13 +490,13 @@ class RadioController:
         if self._task is not None and not self._task.done():
             return  # skip this second rather than queue
         plan = self._tuning_plan(target, in_pass)
-        signal = self._signal_due(in_pass)
+        signals = self._signals_due()
         if plan is None:
-            if signal is None:
+            if not signals:
                 return
-            plan = _Plan(None, 0.0, False, False, None, signal)
+            plan = _Plan(None, 0.0, False, False, None, signals)
         else:
-            plan = replace(plan, signal=signal)
+            plan = replace(plan, signals=signals)
             self._rx.fresh = False
             self._tx.fresh = False
         self._task = self._entry.async_create_background_task(
@@ -530,12 +530,21 @@ class RadioController:
             pretune=pretune,
         )
 
-    def _signal_due(self, in_pass: bool) -> Literal["AOS", "LOS"] | None:
-        """Return the signal this second needs; the pass is then marked signalled."""
-        if not self._settings.signal_aos_los or in_pass == self._signalled:
-            return None
-        self._signalled = in_pass
-        return "AOS" if in_pass else "LOS"
+    def _signals_due(self) -> tuple[tuple[Literal["AOS", "LOS"], Pass | None], ...]:
+        """Return the signals the RX radio is owed: LOS for a pass left, AOS for one."""
+        if not self._settings.signal_aos_los or not self._rx.client.connected:
+            return ()  # still owed once the RX radio is connected
+        following = self._following
+        delivered = self._delivered
+        due: list[tuple[Literal["AOS", "LOS"], Pass | None]] = []
+        if delivered is not None and (
+            following is None or not same_pass(delivered, following)
+        ):
+            due.append(("LOS", None))
+            delivered = None
+        if following is not None and delivered is None:
+            due.append(("AOS", following))
+        return tuple(due)
 
     @staticmethod
     def _dial_readable(radio: _Radio) -> bool:
@@ -546,16 +555,16 @@ class RadioController:
         for radio, read in ((self._rx, plan.read_rx), (self._tx, plan.read_tx)):
             if not radio.client.connected:
                 continue
-            if plan.transponder is None:
-                if radio is self._rx and plan.signal is not None:
-                    await self._async_signal_radio(radio, plan.signal)
-                continue
-            if plan.pretune is not None and plan.pretune.covers(radio.pretuned):
+            signals = plan.signals if radio is self._rx else ()
+            tune = plan.transponder is not None and not (
+                plan.pretune is not None and plan.pretune.covers(radio.pretuned)
+            )
+            if not signals and not tune:
                 continue
             try:
-                if radio is self._rx and plan.signal is not None:
-                    await self._async_signal(radio, plan.signal)
-                await self._async_tune_radio(radio, plan, read)
+                await self._async_signals(signals)
+                if tune:
+                    await self._async_tune_radio(radio, plan, read)
             except HamlibConnectionError as err:
                 radio.baseline = None
                 radio.connection.lost(err)
@@ -612,20 +621,13 @@ class RadioController:
                 radio.toned = (t.uuid, tone)
                 await self._async_report(radio, "C", radio.client.set_tone(tone))
 
-    async def _async_signal(self, radio: _Radio, word: Literal["AOS", "LOS"]) -> None:
-        await self._async_report(radio, word, radio.client.signal(word))
-
-    async def _async_signal_radio(
-        self, radio: _Radio, word: Literal["AOS", "LOS"]
+    async def _async_signals(
+        self, signals: tuple[tuple[Literal["AOS", "LOS"], Pass | None], ...]
     ) -> None:
-        """Send a signal alone, as its own step; a lost connection is noted."""
-        try:
-            await self._async_signal(radio, word)
-        except HamlibConnectionError as err:
-            radio.baseline = None
-            radio.connection.lost(err)
-        else:
-            radio.connection.works()
+        """Send the RX radio its signals; one it answered, even by refusing, is done."""
+        for word, target in signals:
+            await self._async_report(self._rx, word, self._rx.client.signal(word))
+            self._delivered = target
 
     async def _async_report(self, radio: _Radio, command: str, call: Any) -> None:
         """Await a command that sets something; a rejection is only logged."""
@@ -722,15 +724,21 @@ class RadioController:
         With signal_los, a pass in progress is ended with LOS first.
         """
         task = self._task
+        los = (
+            signal_los and self._settings.signal_aos_los and self._delivered is not None
+        )
         if task is not None and not task.done():
-            task.cancel()
-            await asyncio.wait([task])
-        if signal_los and self._signalled and self._rx.client.connected:
+            if los:  # let a command in flight finish, so the RX radio can hear LOS
+                await asyncio.wait([task], timeout=2 * COMMAND_TIMEOUT)
+            if not task.done():
+                task.cancel()
+                await asyncio.wait([task])
+        if los and self._delivered is not None and self._rx.client.connected:
             try:
-                await self._async_signal(self._rx, "LOS")
+                await self._async_signals((("LOS", None),))
             except HamlibConnectionError as err:
                 _LOGGER.debug("LOS was not sent to the RX radio: %s", err)
-        self._signalled = False
+        self._delivered = None
         await asyncio.gather(
             self._rx.connection.async_close(), self._tx.connection.async_close()
         )
