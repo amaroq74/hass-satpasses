@@ -24,6 +24,7 @@ from .const import (
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
 from .pointing import (
     Position,
+    aos_position,
     choose_target,
     position_at,
     rotator_azimuth,
@@ -61,11 +62,6 @@ class TrackingState(StrEnum):
 def tracker_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Return the store that remembers Auto track and Target across restarts."""
     return Store(hass, _STORAGE_VERSION, f"{DOMAIN}.{entry_id}.tracker")
-
-
-def aos_position(target: Pass) -> Position:
-    """Return the position the antenna is asked for while waiting at AOS."""
-    return Position(rotator_azimuth(target.aos_azimuth) % 360.0, 0.0)
 
 
 def _azimuth_change(a: float, b: float) -> float:

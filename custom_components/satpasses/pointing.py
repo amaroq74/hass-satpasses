@@ -24,6 +24,7 @@ class Position:
 
     azimuth: float
     elevation: float
+    range_rate: float = 0.0  # m/s, positive when the satellite is receding
 
 
 def position_at(
@@ -38,10 +39,21 @@ def position_at(
     time = timescale.from_datetime(moment)
     if satellite.at(time).message:
         return None
-    elevation, azimuth, _ = (satellite - ground).at(time).altaz()
+    difference = satellite - ground
+    elevation, azimuth, _ = difference.at(time).altaz()
     if isnan(azimuth.degrees) or isnan(elevation.degrees):
         return None
-    return Position(float(azimuth.degrees), float(elevation.degrees))
+    _, _, _, _, _, range_rate = difference.at(time).frame_latlon_and_rates(ground)
+    return Position(
+        float(azimuth.degrees),
+        float(elevation.degrees),
+        float(range_rate.km_per_s) * 1000.0,
+    )
+
+
+def aos_position(target: Pass) -> Position:
+    """Return the position the antenna is asked for while waiting at AOS."""
+    return Position(rotator_azimuth(target.aos_azimuth) % 360.0, 0.0)
 
 
 def rotator_azimuth(azimuth: float) -> float:

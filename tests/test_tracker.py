@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.satpasses import tracker as tracker_module
 from custom_components.satpasses.const import READBACK_IDLE
 from custom_components.satpasses.pointing import (
+    aos_position,
     position_at,
     rotator_azimuth,
     rotator_elevation,
@@ -20,7 +21,6 @@ from custom_components.satpasses.pointing import (
 from custom_components.satpasses.predictor import Pass
 from custom_components.satpasses.tracker import (
     TrackingState,
-    aos_position,
     tracker_store,
 )
 

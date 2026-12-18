@@ -46,3 +46,9 @@ def rotator_settings(options: Mapping[str, Any]) -> tuple[str, int] | None:
     if not rotator or not rotator.get(CONF_HOST):
         return None
     return rotator[CONF_HOST], rotator[CONF_PORT]
+
+
+# Radio dial read-back and tuning limits, in Hz.
+DIAL_TOLERANCE = 50
+SINGLE_POSITION_LIMIT = 10_000
+OFFSET_LIMIT = 100_000

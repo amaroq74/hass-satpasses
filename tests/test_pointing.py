@@ -70,6 +70,19 @@ def test_position_matches_skyfield(amsat_text):
     assert position.elevation > 10
 
 
+def test_position_at_range_rate(amsat_text):
+    item = parse_amsat(amsat_text)[44909]
+    moment = datetime(2026, 12, 17, 1, 16, 10, tzinfo=UTC)
+    position = position_at(item, STATION, moment)
+    satellite = EarthSatellite(item.line1, item.line2, item.name, _timescale())
+    ground = wgs84.latlon(40.0, -100.0, elevation_m=500)
+    rates = (satellite - ground).at(_timescale().from_datetime(moment))
+    expected = rates.frame_latlon_and_rates(ground)[5].km_per_s * 1000
+    assert abs(position.range_rate - expected) < 1
+    assert abs(position.range_rate) < 8_000
+    assert position.range_rate != 0
+
+
 def test_position_of_decayed_satellite_is_none():
     decayed = make_element_set(
         "DECAYED",
