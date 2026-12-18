@@ -54,6 +54,11 @@ async def test_diagnostics_redacts_radio_hosts(hass, freezer, mock_feeds):
     text = json.dumps(result)
     assert "10.1.2.3" not in text
     assert "10.1.2.4" not in text
-    assert result["radio"] is None
+    assert result["radio"] == {
+        "state": "off",
+        "enabled": False,
+        "rx_connected": False,
+        "tx_connected": False,
+    }
     assert result["core"] is not None
     assert result["tracker"] is None

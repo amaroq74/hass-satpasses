@@ -13,6 +13,7 @@ from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
 from .core import PassCore, core_store
 from .notifier import PassNotifier, handled_store
 from .orbital_data import OrbitalData
+from .radio import RadioController
 from .tracker import AntennaTracker, tracker_store
 from .transponder_data import TransponderData
 
@@ -75,6 +76,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
     else:
         # Otherwise a rotator set again later would start with Auto track on.
         await _async_forget(hass, entry, tracker_store, TRACKER_KEYS)
+    if radios is not None:
+        assert core is not None
+        radio = RadioController(hass, entry, core, radios)
+        coordinator.radio = radio
+        # Unload waits for this too, so both connections are closed, and a
+        # pending dial save written, before a reloaded station starts.
+        entry.async_on_unload(radio.async_stop)
+        await radio.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     notifier = PassNotifier(hass, entry, coordinator)
     entry.async_on_unload(notifier.async_stop)

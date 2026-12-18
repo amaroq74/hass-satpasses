@@ -1,6 +1,7 @@
 """Shared fixtures and helpers."""
 
 import asyncio
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from tests.fake_rigctld import FakeRigctld
 from tests.fake_rotctld import FakeRotctld
 
 START = "2026-12-17 00:00:00+00:00"
+FIXTURES = Path(__file__).parent / "fixtures"
 NEXT_PASS = "sensor.satellite_passes_next_pass"
 DATA_AGE = "sensor.satellite_passes_orbital_data_age"
 
@@ -139,6 +141,48 @@ async def tx_radio(socket_enabled):
     await server.start()
     yield server
     await server.close()
+
+
+@pytest.fixture
+def radio_feeds(mock_feeds, amsat_text):
+    """Serve the usual feeds, and transmitters for RS-44 and SO-50."""
+    serve_transmitters(
+        mock_feeds,
+        amsat_text,
+        {
+            norad_id: json.loads(
+                (FIXTURES / f"transmitters_{norad_id}.json").read_text()
+            )
+            for norad_id in (44909, 27607)
+        },
+    )
+    return mock_feeds
+
+
+async def setup_radios(
+    hass,
+    rx_radio,
+    tx_radio,
+    satellites: tuple[int, ...] = (25544, 44909, 27607),
+    **options,
+):
+    """Set up a station with the fake radios; return it and its controller.
+
+    Use the radio_feeds fixture so that the transponders are served.
+    """
+    radios = {
+        "rx_host": "127.0.0.1",
+        "rx_port": rx_radio.port,
+        "tx_host": "127.0.0.1",
+        "tx_port": tx_radio.port,
+        "signal_aos_los": False,
+        "default_offset": 0,
+        **options.pop("radios", {}),
+    }
+    entry = await setup_entry(
+        hass, satellites=list(satellites), radios=radios, **options
+    )
+    return entry, entry.runtime_data.radio
 
 
 async def setup_station(hass, rotator, **options):
