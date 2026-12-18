@@ -244,6 +244,18 @@ async def test_only_elevations_have_statistics(hass, mock_feeds, rotator):
         }
 
 
+async def test_entities_write_only_on_change(hass, freezer, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    await enable(hass, tracker)
+    await advance(hass, freezer, item.aos + SECOND)
+    unchanged = (SWITCH, SELECT, CONNECTED, STATE, ANTENNA_AZ, ANTENNA_EL)
+    before = {entity_id: hass.states.get(entity_id).last_reported for entity_id in ALL}
+    await advance(hass, freezer, item.aos + 2 * SECOND)
+    for entity_id in unchanged:
+        assert hass.states.get(entity_id).last_reported == before[entity_id], entity_id
+
+
 async def test_antenna_sensors(hass, freezer, mock_feeds, rotator):
     _entry, tracker = await setup_station(hass, rotator)
     assert hass.states.get(ANTENNA_AZ).state == STATE_UNAVAILABLE

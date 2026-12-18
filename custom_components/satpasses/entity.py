@@ -1,5 +1,7 @@
 """Parts shared by the station's entities."""
 
+from typing import Any
+
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
@@ -23,6 +25,7 @@ class TrackerEntity(Entity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
+    _shown: tuple[Any, ...] | None = None
 
     def __init__(self, entry: SatPassesConfigEntry, tracker: AntennaTracker) -> None:
         """Attach the entity to its station's device."""
@@ -36,4 +39,13 @@ class TrackerEntity(Entity):
 
     @callback
     def _handle_update(self) -> None:
-        self.async_write_ha_state()
+        """Write the state, unless nothing this entity shows has changed."""
+        shown = (
+            self.available,
+            self.state,
+            self.extra_state_attributes,
+            self.capability_attributes,
+        )
+        if shown != self._shown:
+            self._shown = shown
+            self.async_write_ha_state()
