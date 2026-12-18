@@ -158,9 +158,10 @@ are as seen in the default English strings.
 | Stop | button | Sends `S` and turns tracking off |
 
 Position sensors show two decimals (changed 2026-12-18 at the owner's
-request; was whole degrees). Their azimuths are shown 0–360, like the pass list and Gpredict
-**(call)**; the antenna readback is converted with modulo 360. Only the
-commands use −180 to 180. The commands themselves use two decimals. The tracking state's
+request; was whole degrees). Their azimuths are shown in (−180, 180], the
+same convention as the commands, with due south as 180 (changed 2026-12-18
+at the owner's request; was 0–360). The pass list keeps 0–360. The commands
+use two decimals. The tracking state's
 attributes include the target pass, in the same shape as a listed pass.
 
 ### Dashboard

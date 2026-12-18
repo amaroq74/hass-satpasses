@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator, pass_as_dict
 from .entity import TrackerEntity, station_device_info
-from .pointing import display_azimuth, display_elevation
+from .pointing import display_elevation, rotator_azimuth
 from .tracker import AntennaTracker, TrackingState
 
 
@@ -121,7 +121,7 @@ class TrackingStateSensor(TrackerEntity, SensorEntity):
 
 
 class _AngleSensor(TrackerEntity, SensorEntity):
-    """An angle with two decimals.
+    """An angle with two decimals; azimuths in (-180, 180], due south 180.
 
     Only elevations have a state class: long-term statistics would average
     azimuths across north, so that 1° and 359° give 180°.
@@ -138,9 +138,9 @@ class TargetAzimuthSensor(_AngleSensor):
 
     @property
     def native_value(self) -> float | None:
-        """Return the azimuth, 0-360."""
+        """Return the azimuth in (-180, 180], as it is sent to the rotator."""
         position = self._tracker.target_position
-        return None if position is None else display_azimuth(position.azimuth)
+        return None if position is None else rotator_azimuth(position.azimuth)
 
 
 class TargetElevationSensor(_AngleSensor):
@@ -172,9 +172,9 @@ class AntennaAzimuthSensor(_AntennaSensor):
 
     @property
     def native_value(self) -> float | None:
-        """Return the azimuth, 0-360."""
+        """Return the azimuth in (-180, 180], as it is sent to the rotator."""
         position = self._tracker.antenna_position
-        return None if position is None else display_azimuth(position[0])
+        return None if position is None else rotator_azimuth(position[0])
 
 
 class AntennaElevationSensor(_AntennaSensor):

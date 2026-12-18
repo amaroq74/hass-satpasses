@@ -64,11 +64,6 @@ def display_elevation(elevation: float) -> float:
     return round(elevation, _DECIMALS) + 0.0  # + 0.0 turns -0.0 into 0.0
 
 
-def display_azimuth(azimuth: float) -> float:
-    """Return an azimuth with two decimals in [0, 360)."""
-    return round(azimuth, _DECIMALS) % 360.0 + 0.0
-
-
 def same_pass(a: Pass, b: Pass) -> bool:
     """Return whether a and b are one pass, perhaps with shifted times."""
     return a.norad_id == b.norad_id and a.aos < b.los and b.aos < a.los

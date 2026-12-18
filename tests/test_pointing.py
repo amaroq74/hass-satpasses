@@ -9,7 +9,6 @@ from custom_components.satpasses.elements import make_element_set, parse_amsat
 from custom_components.satpasses.pointing import (
     Position,
     choose_target,
-    display_azimuth,
     position_at,
     rotator_azimuth,
     rotator_elevation,
@@ -56,15 +55,6 @@ def test_rotator_azimuth(true, sent):
 )
 def test_rotator_elevation(true, sent):
     assert rotator_elevation(true) == sent
-
-
-def test_display_azimuth():
-    assert [display_azimuth(a) for a in (0, 211.256, 359.996, -90.0)] == [
-        0.0,
-        211.26,
-        0.0,
-        270.0,
-    ]
 
 
 def test_position_matches_skyfield(amsat_text):
