@@ -146,9 +146,10 @@ Turn it off and it lets go.
   the satellite is now.
 
 Azimuth is sent from −180 to 180, with north at 0, east positive and due south
-at 180. Elevation is sent from 0 to 85. Only passes that reach your minimum
-elevation are followed. The dashboard shows azimuths from 0 to 360, like the
-pass list.
+at 180. Elevation is sent from 0 to 85. The target and antenna sensors use the
+same ranges, with two decimals. (The pass list still gives AOS and LOS
+azimuths from 0 to 360.) Only passes that reach your minimum elevation are
+followed.
 
 The server allows one connection. Home Assistant holds it only while Auto track
 is on. When Auto track is off, Gpredict or another program can use the server.
@@ -161,7 +162,7 @@ on with the current position.
 | **Target** select | **Next pass** follows any satellite you chose. Or pick one satellite |
 | **Stop** button | Sends `S` to the rotator and turns Auto track off |
 | **Tracking state** | Off, Idle (no pass to follow), Waiting at AOS, Tracking or Disconnected |
-| **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Shown even with Auto track off |
+| **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Before the pass, the AOS position the antenna waits at. Shown even with Auto track off |
 | **Antenna azimuth**, **Antenna elevation** | Where the rotator says it is. Unavailable while Auto track is off |
 | **Rotator connected** | On while Home Assistant holds the connection |
 

@@ -13,7 +13,10 @@ from homeassistant.util import dt as dt_util
 from custom_components.satpasses.const import AMSAT_URL, SATNOGS_URL
 from custom_components.satpasses.coordinator import pass_as_dict
 from custom_components.satpasses.diagnostics import async_get_config_entry_diagnostics
-from custom_components.satpasses.pointing import display_azimuth, position_at
+from custom_components.satpasses.pointing import (
+    position_at,
+    rotator_azimuth,
+)
 from custom_components.satpasses.tracker import TrackingState, tracker_store
 
 from .conftest import (
@@ -48,6 +51,12 @@ ALL = [
     ANTENNA_EL,
 ]
 SECOND = timedelta(seconds=1)
+MISSING_SATELLITE = 99999
+
+
+def registry_precision(hass, entity_id: str) -> int:
+    options = er.async_get(hass).async_get(entity_id).options
+    return options["sensor"]["suggested_display_precision"]
 
 
 @pytest.fixture(autouse=True)
@@ -214,8 +223,11 @@ async def test_position_sensors(hass, freezer, mock_feeds, rotator):
     entry, tracker = await setup_station(hass, rotator)
     item = next_target(entry)
     await enable(hass, tracker)
-    assert hass.states.get(TARGET_AZ).state == STATE_UNKNOWN
-    assert hass.states.get(TARGET_EL).state == STATE_UNKNOWN
+    # Waiting: the AOS position requested from the antenna.
+    assert hass.states.get(STATE).state == "waiting"
+    assert rotator.commands[0] == f"P {rotator_azimuth(item.aos_azimuth):.2f} 0.00"
+    assert float(hass.states.get(TARGET_AZ).state) == rotator_azimuth(item.aos_azimuth)
+    assert hass.states.get(TARGET_EL).state == "0.0"
     moment = item.aos + 30 * SECOND
     await advance(hass, freezer, moment)
     coordinator = entry.runtime_data
@@ -224,12 +236,30 @@ async def test_position_sensors(hass, freezer, mock_feeds, rotator):
     )
     az = hass.states.get(TARGET_AZ)
     el = hass.states.get(TARGET_EL)
-    assert az.state == str(display_azimuth(position.azimuth))
-    assert el.state == str(round(position.elevation))
-    assert az.attributes["unit_of_measurement"] == "°"
-    assert el.attributes["unit_of_measurement"] == "°"
+    assert az.state == str(rotator_azimuth(position.azimuth))
+    assert -180.0 < float(az.state) <= 180.0
+    assert el.state == str(round(position.elevation, 2))
+    for state in (az, el):
+        assert state.attributes["unit_of_measurement"] == "°"
+        assert registry_precision(hass, state.entity_id) == 2
     await advance(hass, freezer, item.los + 5 * SECOND)
+    following = next_target(entry)
+    assert float(hass.states.get(TARGET_AZ).state) == rotator_azimuth(
+        following.aos_azimuth
+    )
+    assert hass.states.get(TARGET_EL).state == "0.0"
+
+
+async def test_target_sensors_unknown_when_idle(hass, freezer, mock_feeds, rotator):
+    _entry, tracker = await setup_station(
+        hass, rotator, satellites=[25544, MISSING_SATELLITE]
+    )
+    await tracker.async_set_target(MISSING_SATELLITE)
+    await enable(hass, tracker)
+    await advance(hass, freezer, dt_util.utcnow() + SECOND)
+    assert hass.states.get(STATE).state == "idle"
     assert hass.states.get(TARGET_AZ).state == STATE_UNKNOWN
+    assert hass.states.get(TARGET_EL).state == STATE_UNKNOWN
 
 
 async def test_only_elevations_have_statistics(hass, mock_feeds, rotator):
@@ -260,13 +290,18 @@ async def test_antenna_sensors(hass, freezer, mock_feeds, rotator):
     _entry, tracker = await setup_station(hass, rotator)
     assert hass.states.get(ANTENNA_AZ).state == STATE_UNAVAILABLE
     assert hass.states.get(ANTENNA_EL).state == STATE_UNAVAILABLE
-    rotator.position = (-90.0, 30.4)
+    rotator.position = (-90.004, 30.456)
     await enable(hass, tracker)
     await advance(hass, freezer, dt_util.utcnow() + SECOND)
-    assert tracker.antenna_position == (-90.0, 30.4)
-    assert hass.states.get(ANTENNA_AZ).state == "270"
-    assert hass.states.get(ANTENNA_EL).state == "30"
+    assert tracker.antenna_position == (-90.004, 30.456)
+    assert hass.states.get(ANTENNA_AZ).state == "-90.0"
+    assert hass.states.get(ANTENNA_EL).state == "30.46"
     assert hass.states.get(ANTENNA_AZ).attributes["unit_of_measurement"] == "°"
+    for entity_id in (ANTENNA_AZ, ANTENNA_EL):
+        assert registry_precision(hass, entity_id) == 2
+    rotator.position = (-180.0, 10.0)  # due south is shown as 180
+    await advance(hass, freezer, dt_util.utcnow() + 10 * SECOND)
+    assert hass.states.get(ANTENNA_AZ).state == "180.0"
     await tracker.async_set_enabled(False)
     await hass.async_block_till_done()
     assert hass.states.get(ANTENNA_AZ).state == STATE_UNAVAILABLE

@@ -15,6 +15,7 @@ from .elements import ElementSet
 from .predictor import Pass, Station, _timescale
 
 _MAX_ROTATOR_ELEVATION = 85.0
+_DECIMALS = 2  # in commands to the rotator and in the angle sensors
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,8 +45,8 @@ def position_at(
 
 
 def rotator_azimuth(azimuth: float) -> float:
-    """Convert a true azimuth to one decimal in (-180, 180], 0 north, east positive."""
-    sent = round((azimuth + 180.0) % 360.0 - 180.0, 1)
+    """Convert a true azimuth to two decimals in (-180, 180], 0 north, east positive."""
+    sent = round((azimuth + 180.0) % 360.0 - 180.0, _DECIMALS)
     if sent == -180.0:
         return 180.0
     if sent == 0.0:  # also turns -0.0 into 0.0
@@ -54,13 +55,13 @@ def rotator_azimuth(azimuth: float) -> float:
 
 
 def rotator_elevation(elevation: float) -> float:
-    """Clamp an elevation to 0-85 degrees and round it to one decimal."""
-    return round(min(max(elevation, 0.0), _MAX_ROTATOR_ELEVATION), 1)
+    """Clamp an elevation to 0-85 degrees and round it to two decimals."""
+    return round(min(max(elevation, 0.0), _MAX_ROTATOR_ELEVATION), _DECIMALS)
 
 
-def display_azimuth(azimuth: float) -> int:
-    """Return a whole-degree azimuth in 0-359."""
-    return round(azimuth) % 360
+def display_elevation(elevation: float) -> float:
+    """Return an elevation rounded to two decimals."""
+    return round(elevation, _DECIMALS) + 0.0  # + 0.0 turns -0.0 into 0.0
 
 
 def same_pass(a: Pass, b: Pass) -> bool:

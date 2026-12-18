@@ -63,6 +63,11 @@ def tracker_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, _STORAGE_VERSION, f"{DOMAIN}.{entry_id}.tracker")
 
 
+def aos_position(target: Pass) -> Position:
+    """Return the position the antenna is asked for while waiting at AOS."""
+    return Position(rotator_azimuth(target.aos_azimuth) % 360.0, 0.0)
+
+
 def _azimuth_change(a: float, b: float) -> float:
     """Return the smallest angle between two azimuths."""
     return abs((a - b + 180.0) % 360.0 - 180.0)
@@ -149,7 +154,11 @@ class AntennaTracker:
 
     @property
     def target_position(self) -> Position | None:
-        """Return where the target satellite is now, during its pass."""
+        """Return the satellite's position during its pass, else its AOS position.
+
+        Before the pass this is the AOS azimuth at 0 degrees elevation, where
+        the antenna waits.
+        """
         return self._target_position
 
     @property
@@ -301,7 +310,10 @@ class AntennaTracker:
             return
         self._target_pass = target
         self._in_pass = in_pass
-        self._target_position = position
+        if target is not None and not in_pass:
+            self._target_position = aos_position(target)
+        else:
+            self._target_position = position
         self._send(now, target, in_pass, position)
         self._notify()
 
