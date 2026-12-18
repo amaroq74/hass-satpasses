@@ -6,10 +6,12 @@ range rates are in m/s, positive when the satellite is receding.
 
 from dataclasses import dataclass
 
-from .const import OFFSET_LIMIT, SINGLE_POSITION_LIMIT
 from .transponders import Transponder
 
 SPEED_OF_LIGHT = 299_792_458.0
+DIAL_TOLERANCE = 50  # Hz a dial may differ from its baseline before it counts as turned
+SINGLE_POSITION_LIMIT = 10_000  # Hz, passband position limit when single-frequency
+OFFSET_LIMIT = 100_000  # Hz, uplink offset limit
 
 
 def rx_dial(downlink: float, range_rate: float) -> int:

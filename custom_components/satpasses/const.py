@@ -48,7 +48,7 @@ def rotator_settings(options: Mapping[str, Any]) -> tuple[str, int] | None:
     return rotator[CONF_HOST], rotator[CONF_PORT]
 
 
-# Radio dial read-back and tuning limits, in Hz.
-DIAL_TOLERANCE = 50
-SINGLE_POSITION_LIMIT = 10_000
-OFFSET_LIMIT = 100_000
+# Radio dial read-back and tuning limits, in Hz, defined in the pure tuning module.
+from .tuning import DIAL_TOLERANCE, OFFSET_LIMIT, SINGLE_POSITION_LIMIT
+
+__all__ = ["DIAL_TOLERANCE", "OFFSET_LIMIT", "SINGLE_POSITION_LIMIT"]
