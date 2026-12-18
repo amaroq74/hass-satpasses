@@ -12,6 +12,8 @@ from custom_components.satpasses.const import (
     AMSAT_URL,
     DOMAIN,
     SATNOGS_URL,
+    RadioSettings,
+    radio_settings,
     rotator_settings,
 )
 
@@ -28,6 +30,16 @@ OPTION_FIELDS = {
     "pass_count",
     "lead_time",
     "rotator",
+    "radios",
+}
+
+RADIOS = {
+    "rx_host": "",
+    "rx_port": 4532,
+    "tx_host": "",
+    "tx_port": 4532,
+    "signal_aos_los": False,
+    "default_offset": 0,
 }
 
 
@@ -86,6 +98,7 @@ async def test_full_setup(hass, mock_feeds):
         "pass_count": 5,
         "lead_time": 10,
         "rotator": {"host": "", "port": 4533},
+        "radios": RADIOS,
     }
     assert isinstance(options["altitude"], float)
     assert isinstance(options["min_elevation"], float)
@@ -157,6 +170,7 @@ async def test_options_are_prefilled_and_reload(hass, mock_feeds):
         **entry.options,
         "satellites": ["25544", "44909"],
         "rotator": {"host": "", "port": 4533},
+        "radios": RADIOS,
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"min_elevation": 45}
@@ -223,11 +237,13 @@ async def test_options_form_defaults_for_old_entry(hass, mock_feeds):
     assert "rotator" not in entry.options
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert defaults(result)["rotator"] == {"host": "", "port": 4533}
+    assert defaults(result)["radios"] == RADIOS
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"min_elevation": 45}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["rotator"] == {"host": "", "port": 4533}
+    assert entry.options["radios"] == RADIOS
 
 
 def test_rotator_settings():
@@ -241,14 +257,127 @@ def test_rotator_settings():
 
 def test_every_error_and_field_has_text():
     text = json.loads(TRANSLATIONS.read_text())
-    errors = {"cannot_load_satellites", "invalid_norad_id", "no_satellites"}
+    errors = {
+        "cannot_load_satellites",
+        "invalid_norad_id",
+        "no_satellites",
+        "one_radio",
+    }
     assert set(text["config"]["error"]) == errors
     assert set(text["options"]["error"]) == errors
     assert set(text["config"]["step"]["user"]["data"]) == (
-        OPTION_FIELDS - {"rotator"} | {"name"}
+        OPTION_FIELDS - {"rotator", "radios"} | {"name"}
     )
-    assert set(text["options"]["step"]["init"]["data"]) == OPTION_FIELDS - {"rotator"}
+    assert set(text["options"]["step"]["init"]["data"]) == OPTION_FIELDS - {
+        "rotator",
+        "radios",
+    }
     section = text["config"]["step"]["user"]["sections"]["rotator"]
     assert set(section["data"]) == {"host", "port"}
     assert set(section["data_description"]) == {"port"}
     assert text["options"]["step"]["init"]["sections"]["rotator"] == section
+    radios = text["config"]["step"]["user"]["sections"]["radios"]
+    assert set(radios["data"]) == {
+        "rx_host",
+        "rx_port",
+        "tx_host",
+        "tx_port",
+        "signal_aos_los",
+        "default_offset",
+    }
+    assert set(radios["data_description"]) <= set(radios["data"])
+    assert text["options"]["step"]["init"]["sections"]["radios"] == radios
+    assert text["config"]["error"]["one_radio"] == (
+        "Fill in both the RX and TX radio, or neither."
+    )
+
+
+async def test_radios_section_is_collapsed_with_defaults(hass, mock_feeds):
+    result = await open_form(hass)
+    assert fields(result)["radios"].options["collapsed"] is True
+    assert defaults(result)["radios"] == RADIOS
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert fields(result)["radios"].options["collapsed"] is True
+
+
+async def test_setup_with_radios(hass, mock_feeds):
+    result = await open_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "name": "Home",
+            "satellites": ["44909"],
+            "radios": {
+                "rx_host": " 127.0.0.1 ",
+                "rx_port": 4532.0,
+                "tx_host": "127.0.0.1\t",
+                "tx_port": 4533.0,
+                "signal_aos_los": True,
+                "default_offset": -1500.0,
+            },
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    radios = result["options"]["radios"]
+    assert radios == {
+        "rx_host": "127.0.0.1",
+        "rx_port": 4532,
+        "tx_host": "127.0.0.1",
+        "tx_port": 4533,
+        "signal_aos_los": True,
+        "default_offset": -1500,
+    }
+    assert isinstance(radios["rx_port"], int)
+    assert isinstance(radios["default_offset"], int)
+
+
+@pytest.mark.parametrize(("rx", "tx"), [("127.0.0.1", " "), ("", "127.0.0.1")])
+async def test_one_radio_is_an_error(hass, mock_feeds, rx, tx):
+    result = await open_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "name": "Home",
+            "satellites": ["44909"],
+            "radios": {**RADIOS, "rx_host": rx, "tx_host": tx},
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "one_radio"}
+
+
+async def test_options_one_radio_is_an_error(hass, mock_feeds):
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"radios": {**RADIOS, "rx_host": "127.0.0.1"}}
+    )
+    assert result["errors"] == {"base": "one_radio"}
+
+
+def test_radio_settings():
+    assert radio_settings({}) is None
+    assert radio_settings({"radios": RADIOS}) is None
+    assert radio_settings({"radios": {**RADIOS, "rx_host": "10.0.0.5"}}) is None
+    assert radio_settings({"radios": {**RADIOS, "tx_host": "10.0.0.5"}}) is None
+    assert radio_settings(
+        {
+            "radios": {
+                **RADIOS,
+                "rx_host": "10.0.0.5",
+                "tx_host": "10.0.0.6",
+                "tx_port": 4534,
+                "signal_aos_los": True,
+                "default_offset": 200,
+            }
+        }
+    ) == RadioSettings("10.0.0.5", 4532, "10.0.0.6", 4534, True, 200)
+
+
+async def test_radios_without_rotator_have_core_entities(hass, mock_feeds):
+    radios = {**RADIOS, "rx_host": "127.0.0.1", "tx_host": "127.0.0.1"}
+    await setup_entry(hass, radios=radios)
+    assert hass.states.get("select.satellite_passes_target") is not None
+    assert hass.states.get("sensor.satellite_passes_tracked_satellite") is not None
+    assert hass.states.get("switch.satellite_passes_auto_track") is None

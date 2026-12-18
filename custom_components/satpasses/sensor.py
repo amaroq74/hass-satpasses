@@ -8,15 +8,16 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfFrequency
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator, pass_as_dict
-from .entity import TrackerEntity, station_device_info
+from .entity import CoreEntity, RadioEntity, TrackerEntity, station_device_info
 from .pointing import display_elevation, rotator_azimuth
+from .radio import RadioController, RadioState
 from .tracker import AntennaTracker, TrackingState
 
 
@@ -30,13 +31,25 @@ async def async_setup_entry(
         NextPassSensor(entry.runtime_data),
         DataAgeSensor(entry.runtime_data),
     ]
+    if (core := entry.runtime_data.core) is not None:
+        entities += [
+            TargetAzimuthSensor(entry, core),
+            TargetElevationSensor(entry, core),
+            TrackedSatelliteSensor(entry, core),
+        ]
     if (tracker := entry.runtime_data.tracker) is not None:
         entities += [
             TrackingStateSensor(entry, tracker),
-            TargetAzimuthSensor(entry, tracker),
-            TargetElevationSensor(entry, tracker),
             AntennaAzimuthSensor(entry, tracker),
             AntennaElevationSensor(entry, tracker),
+        ]
+    if (radio := entry.runtime_data.radio) is not None:
+        entities += [
+            RadioStateSensor(entry, radio),
+            DownlinkFrequencySensor(entry, radio),
+            UplinkFrequencySensor(entry, radio),
+            RxFrequencySensor(entry, radio),
+            TxFrequencySensor(entry, radio),
         ]
     async_add_entities(entities)
 
@@ -116,11 +129,23 @@ class TrackingStateSensor(TrackerEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the pass being followed or waited for."""
-        target = self._tracker.target_pass
+        target = self._tracker.core.target_pass
         return {"target": pass_as_dict(target) if target else None}
 
 
-class _AngleSensor(TrackerEntity, SensorEntity):
+class TrackedSatelliteSensor(CoreEntity, SensorEntity):
+    """Name of the satellite whose pass is followed or waited for."""
+
+    _attr_translation_key = "tracked_satellite"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the satellite's name, or None with no target pass."""
+        target = self._core.target_pass
+        return None if target is None else target.satellite
+
+
+class _AngleSensor(SensorEntity):
     """An angle with two decimals; azimuths in (-180, 180], due south 180.
 
     Only elevations have a state class: long-term statistics would average
@@ -131,7 +156,7 @@ class _AngleSensor(TrackerEntity, SensorEntity):
     _attr_suggested_display_precision = 2
 
 
-class TargetAzimuthSensor(_AngleSensor):
+class TargetAzimuthSensor(CoreEntity, _AngleSensor):
     """Azimuth of the target satellite, or of its AOS before the pass."""
 
     _attr_translation_key = "target_azimuth"
@@ -139,11 +164,11 @@ class TargetAzimuthSensor(_AngleSensor):
     @property
     def native_value(self) -> float | None:
         """Return the azimuth in (-180, 180], as it is sent to the rotator."""
-        position = self._tracker.target_position
+        position = self._core.target_position
         return None if position is None else rotator_azimuth(position.azimuth)
 
 
-class TargetElevationSensor(_AngleSensor):
+class TargetElevationSensor(CoreEntity, _AngleSensor):
     """Elevation of the target satellite, or 0 before the pass."""
 
     _attr_translation_key = "target_elevation"
@@ -152,11 +177,11 @@ class TargetElevationSensor(_AngleSensor):
     @property
     def native_value(self) -> float | None:
         """Return the elevation."""
-        position = self._tracker.target_position
+        position = self._core.target_position
         return None if position is None else display_elevation(position.elevation)
 
 
-class _AntennaSensor(_AngleSensor):
+class _AntennaSensor(TrackerEntity, _AngleSensor):
     """An angle read back from the rotator."""
 
     @property
@@ -188,3 +213,73 @@ class AntennaElevationSensor(_AntennaSensor):
         """Return the elevation."""
         position = self._tracker.antenna_position
         return None if position is None else display_elevation(position[1])
+
+
+class RadioStateSensor(RadioEntity, SensorEntity):
+    """What the radio controller is doing."""
+
+    _attr_translation_key = "radio_state"
+    _attr_device_class = SensorDeviceClass.ENUM
+
+    def __init__(self, entry: SatPassesConfigEntry, radio: RadioController) -> None:
+        """List the controller's states as the sensor's options."""
+        super().__init__(entry, radio)
+        self._attr_options = [state.value for state in RadioState]
+
+    @property
+    def native_value(self) -> str:
+        """Return the controller's state."""
+        return self._radio.state.value
+
+
+class _FrequencySensor(RadioEntity, SensorEntity):
+    """A frequency in whole hertz."""
+
+    _attr_device_class = SensorDeviceClass.FREQUENCY
+    _attr_native_unit_of_measurement = UnitOfFrequency.HERTZ
+    _attr_suggested_display_precision = 0
+    _follows_core = True
+
+
+class DownlinkFrequencySensor(_FrequencySensor):
+    """The downlink at the satellite."""
+
+    _attr_translation_key = "downlink_frequency"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the downlink at the satellite."""
+        return self._radio.downlink_hz
+
+
+class UplinkFrequencySensor(_FrequencySensor):
+    """The uplink at the satellite."""
+
+    _attr_translation_key = "uplink_frequency"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the uplink at the satellite."""
+        return self._radio.uplink_hz
+
+
+class RxFrequencySensor(_FrequencySensor):
+    """The frequency last sent to the RX radio."""
+
+    _attr_translation_key = "rx_frequency"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the RX dial frequency."""
+        return self._radio.rx_hz
+
+
+class TxFrequencySensor(_FrequencySensor):
+    """The frequency last sent to the TX radio."""
+
+    _attr_translation_key = "tx_frequency"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the TX dial frequency."""
+        return self._radio.tx_hz

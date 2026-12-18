@@ -1,0 +1,30 @@
+[
+  {
+    "uuid": "Y9P45XRJH8yAsbDDe4qHnE",
+    "description": "Mode V/U FM Voice CTCSS 67.0 Hz",
+    "type": "Transceiver",
+    "uplink_low": 145850000,
+    "uplink_high": null,
+    "downlink_low": 436795000,
+    "downlink_high": null,
+    "mode": "FM",
+    "uplink_mode": "FM",
+    "invert": false,
+    "norad_cat_id": 27607,
+    "status": "active"
+  },
+  {
+    "uuid": "BuWqs5XctLn3wANQfhAoEd",
+    "description": "Mode V TLM",
+    "type": "Transmitter",
+    "uplink_low": null,
+    "uplink_high": null,
+    "downlink_low": 149025000,
+    "downlink_high": 149025000,
+    "mode": "FM",
+    "uplink_mode": null,
+    "invert": false,
+    "norad_cat_id": 27607,
+    "status": "active"
+  }
+]

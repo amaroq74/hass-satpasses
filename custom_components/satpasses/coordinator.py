@@ -21,12 +21,17 @@ from .const import (
     LOOK_AHEAD,
     MAX_ELEMENT_AGE,
     UPDATE_INTERVAL,
+    radio_settings,
 )
 from .elements import ElementSet
 from .orbital_data import OrbitalData
 from .predictor import Pass, Prediction, Station, list_passes, predict
+from .transponder_data import TransponderData
+from .transponders import Transponder
 
 if TYPE_CHECKING:
+    from .core import PassCore
+    from .radio import RadioController
     from .tracker import AntennaTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +71,9 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         options = entry.options
         location = options[CONF_LOCATION]
         self.orbital_data = OrbitalData(hass, entry.entry_id)
+        self.transponder_data = TransponderData(hass, entry.entry_id)
+        # Only a station with radios uses transponders, so only it downloads them.
+        self._has_radios = radio_settings(options) is not None
         self.tracked: list[int] = list(options[CONF_SATELLITES])
         self.min_elevation: float = options[CONF_MIN_ELEVATION]
         self._pass_count: int = options[CONF_PASS_COUNT]
@@ -74,7 +82,9 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         )
         self._issues: set[str] = set()
         self._cancel_boundary: CALLBACK_TYPE | None = None
+        self.core: PassCore | None = None
         self.tracker: AntennaTracker | None = None
+        self.radio: RadioController | None = None
 
     @property
     def station(self) -> Station:
@@ -86,6 +96,10 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         if self.data is not None and norad_id in self.data.unusable:
             return None
         return self.orbital_data.elements.get(norad_id)
+
+    def transponders_for(self, norad_id: int) -> list[Transponder]:
+        """Return a satellite's transponders; empty if none are known."""
+        return self.transponder_data.by_satellite.get(norad_id, [])
 
     @property
     def has_data(self) -> bool:
@@ -116,6 +130,7 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         delay startup.
         """
         await self.orbital_data.async_load()
+        await self.transponder_data.async_load()
         saved = self.orbital_data.elements
         if not any(item in saved for item in self.tracked):
             await self.async_config_entry_first_refresh()
@@ -128,6 +143,13 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
     async def _async_update_data(self) -> Prediction:
         """Download if due, then predict. Missing data is not a failure."""
         await self.orbital_data.async_refresh(self.tracked, dt_util.utcnow())
+        if self._has_radios:
+            try:
+                await self.transponder_data.async_refresh(
+                    self.tracked, dt_util.utcnow()
+                )
+            except Exception:
+                _LOGGER.exception("Updating transponders failed")
         prediction = await self._async_predict()
         self._sync_issues(prediction)
         return prediction

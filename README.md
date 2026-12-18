@@ -37,6 +37,10 @@ integration's page. Changes take effect without a restart.
 | Alert lead time | 10 min | 1 to 120 minutes before AOS |
 | Rotator host | empty | Address of your `rotctld` server. Leave empty if you have no rotator |
 | Rotator port | 4533 | 1 to 65535. 4533 is the `rotctld` default |
+| RX host, RX port | empty, 4532 | Address of the `rigctld` server for your receiver. Leave both hosts empty if you have no radios |
+| TX host, TX port | empty, 4532 | The same for your transmitter. Both radios are needed, or neither |
+| Signal AOS and LOS | off | Send `AOS` and `LOS` to the RX radio at the start and end of each pass |
+| Default uplink offset | 0 Hz | The uplink offset each transponder starts with, from -100000 to 100000 |
 
 ## Sensors
 
@@ -162,6 +166,7 @@ on with the current position.
 | **Target** select | **Next pass** follows any satellite you chose. Or pick one satellite |
 | **Stop** button | Sends `S` to the rotator and turns Auto track off |
 | **Tracking state** | Off, Idle (no pass to follow), Waiting at AOS, Tracking or Disconnected |
+| **Tracked satellite** | The satellite whose pass is being followed or waited for, so you can see which one **Next pass** picked. Unknown when there is none |
 | **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Before the pass, the AOS position the antenna waits at. Shown even with Auto track off |
 | **Antenna azimuth**, **Antenna elevation** | Where the rotator says it is. Unavailable while Auto track is off |
 | **Rotator connected** | On while Home Assistant holds the connection |
@@ -177,6 +182,7 @@ type: entities
 entities:
   - switch.satellite_passes_auto_track
   - select.satellite_passes_target
+  - sensor.satellite_passes_tracked_satellite
   - sensor.satellite_passes_tracking_state
   - sensor.satellite_passes_target_azimuth
   - sensor.satellite_passes_target_elevation
@@ -184,6 +190,104 @@ entities:
   - sensor.satellite_passes_antenna_elevation
   - binary_sensor.satellite_passes_rotator_connected
   - button.satellite_passes_stop
+```
+
+## Radio control
+
+Home Assistant can tune a receiver and a transmitter through each pass,
+correcting for Doppler shift, much as Gpredict does. Each radio needs its own
+Hamlib `rigctld` server. Set the **RX host** and **TX host** (and the ports) in
+the settings, for example `192.0.2.20` and `192.0.2.21`, both on port `4532`.
+Both are needed. With either empty, none of the entities below exist. If both
+servers run on one machine, give them different ports, because two servers
+cannot share one. For example `rigctld -m 1035 -t 4532` and
+`rigctld -m 1035 -t 4533`, with models and devices to match your radios.
+
+Radio control starts off, like Auto track. Turn it on and Home Assistant
+connects to both servers. Turn it off and it lets go. Transponder lists come
+from [SatNOGS DB](https://db.satnogs.org/), downloaded with the orbital data;
+only the NORAD ID is sent.
+
+**Radio control never keys the transmitter.** It only sets the TX radio's dial
+(and its mode and tone). You press the push-to-talk or send the audio yourself.
+
+### What it does
+
+- **During a pass** it sets both dials once a second. The RX dial is the
+  downlink at the satellite, shifted for the satellite's speed toward or away
+  from you. The TX dial is the uplink, shifted the other way.
+- **Before a pass** the radios wait at the frequencies the pass will start on.
+- If you turn Radio control on in the middle of a pass, it joins the pass.
+- It sets each radio's mode (for example `USB` on the RX and `LSB` on the TX
+  for an inverting linear transponder) when you turn Radio control on, when a
+  radio reconnects and when you change transponder.
+- If one radio is unreachable, the other keeps being tuned, and the antenna
+  keeps tracking. Home Assistant keeps trying to reconnect.
+
+### Tuning
+
+- **Passband position** is where you listen in the transponder's passband,
+  in Hz from the middle. It is limited to the passband, or to ±10 000 Hz on a
+  single-frequency transponder such as an FM repeater satellite.
+- **Uplink offset** corrects the uplink, in Hz, for a transmitter that is a
+  little off frequency, or for a transponder that is. It is limited to
+  ±100 000 Hz.
+- On a linear transponder the uplink moves with your position: the same way on
+  a non-inverting transponder, the opposite way on an inverting one (such as
+  RS-44), so your own signal stays at the same place in the passband.
+- **Link RX/TX** on (the default) makes the TX follow the RX. Turn the RX dial
+  and the position changes, and the TX follows. With it off the TX stays put
+  when you turn the RX dial: the offset changes instead, so that the uplink
+  does not move. Turning the TX dial changes the offset directly.
+- Turn a radio's dial and Home Assistant reads it back each second and follows
+  it (a turn of more than 50 Hz). It does not read the dials between passes.
+  Each transponder remembers its own position, offset and CTCSS tone, also
+  after a restart.
+- **CTCSS tone** is sent to the TX radio. Choose **None** for no tone. The
+  tone named in a transponder's description is chosen for you the first time.
+- Changing the position or offset in Home Assistant is sent on the next
+  second. The reset buttons go back to the middle of the passband and to the
+  default uplink offset.
+
+### AOS and LOS signals
+
+With **Signal AOS and LOS** on, the RX radio's server is sent `AOS` at the start
+of each pass and `LOS` at the end, or when you turn Radio control off in the
+middle of one. Receivers such as Gqrx use these to start and stop recording.
+
+| Entity | Notes |
+|---|---|
+| **Radio control** switch | Turns radio control on and off |
+| **Link RX/TX** switch | The TX follows the RX, or not |
+| **Transponder** select | The target satellite's transponders. Unavailable when it has none |
+| **CTCSS tone** select | None, or a standard tone, for the current transponder |
+| **Passband position**, **Uplink offset** | Numbers in Hz for the current transponder |
+| **Reset position**, **Reset offset** buttons | Back to the middle, and to the default offset |
+| **Radio state** | Off, Idle (no pass or transponder), Waiting at AOS, Tracking or Disconnected |
+| **Downlink frequency**, **Uplink frequency** | At the satellite, without Doppler |
+| **RX frequency**, **TX frequency** | The dial frequencies last sent, with Doppler |
+| **RX connected**, **TX connected** | On while Radio control is on and the connection is held |
+
+The **Target** select and the target sensors, including **Tracked
+satellite**, work with radios alone, without a rotator. Add an **Entities** card, changing the names if you chose another
+name during setup.
+
+```yaml
+type: entities
+entities:
+  - switch.satellite_passes_radio_control
+  - switch.satellite_passes_link_rx_tx
+  - select.satellite_passes_target
+  - sensor.satellite_passes_tracked_satellite
+  - select.satellite_passes_transponder
+  - number.satellite_passes_passband_position
+  - number.satellite_passes_uplink_offset
+  - select.satellite_passes_ctcss_tone
+  - sensor.satellite_passes_radio_state
+  - sensor.satellite_passes_rx_frequency
+  - sensor.satellite_passes_tx_frequency
+  - binary_sensor.satellite_passes_rx_connected
+  - binary_sensor.satellite_passes_tx_connected
 ```
 
 ## Orbital data
@@ -206,8 +310,8 @@ itself when it is solved.
 
 ## Not included
 
-Rig control, Doppler, maps, live position tracking and naked-eye
-visibility.
+Maps, live position tracking and naked-eye visibility. Radio control
+tunes your radios but never transmits (see Radio control above).
 
 ## Releasing
 

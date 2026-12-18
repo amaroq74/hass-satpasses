@@ -31,6 +31,24 @@
             "data_description": {
               "port": "4533 is the rotctld default."
             }
+          },
+          "radios": {
+            "name": "Radios",
+            "description": "Leave both hosts empty if this station has no radios. Each radio needs its own rigctld server.",
+            "data": {
+              "rx_host": "RX host",
+              "rx_port": "RX port",
+              "tx_host": "TX host",
+              "tx_port": "TX port",
+              "signal_aos_los": "Signal AOS and LOS",
+              "default_offset": "Default uplink offset"
+            },
+            "data_description": {
+              "rx_port": "4532 is the rigctld default.",
+              "tx_port": "4532 is the rigctld default.",
+              "signal_aos_los": "Send AOS and LOS to the RX radio at the start and end of each pass.",
+              "default_offset": "Uplink offset in Hz that each transponder starts with, from -100000 to 100000."
+            }
           }
         }
       }
@@ -38,7 +56,8 @@
     "error": {
       "cannot_load_satellites": "The satellite list could not be downloaded from AMSAT. You can still type NORAD IDs, or close this form and try again later.",
       "invalid_norad_id": "NORAD IDs must be positive whole numbers, such as 25544.",
-      "no_satellites": "Choose at least one satellite."
+      "no_satellites": "Choose at least one satellite.",
+      "one_radio": "Fill in both the RX and TX radio, or neither."
     }
   },
   "options": {
@@ -71,6 +90,24 @@
             "data_description": {
               "port": "4533 is the rotctld default."
             }
+          },
+          "radios": {
+            "name": "Radios",
+            "description": "Leave both hosts empty if this station has no radios. Each radio needs its own rigctld server.",
+            "data": {
+              "rx_host": "RX host",
+              "rx_port": "RX port",
+              "tx_host": "TX host",
+              "tx_port": "TX port",
+              "signal_aos_los": "Signal AOS and LOS",
+              "default_offset": "Default uplink offset"
+            },
+            "data_description": {
+              "rx_port": "4532 is the rigctld default.",
+              "tx_port": "4532 is the rigctld default.",
+              "signal_aos_los": "Send AOS and LOS to the RX radio at the start and end of each pass.",
+              "default_offset": "Uplink offset in Hz that each transponder starts with, from -100000 to 100000."
+            }
           }
         }
       }
@@ -78,7 +115,8 @@
     "error": {
       "cannot_load_satellites": "The satellite list could not be downloaded from AMSAT. You can still type NORAD IDs, or close this form and try again later.",
       "invalid_norad_id": "NORAD IDs must be positive whole numbers, such as 25544.",
-      "no_satellites": "Choose at least one satellite."
+      "no_satellites": "Choose at least one satellite.",
+      "one_radio": "Fill in both the RX and TX radio, or neither."
     }
   },
   "entity": {
@@ -105,31 +143,88 @@
       "target_elevation": {
         "name": "Target elevation"
       },
+      "tracked_satellite": {
+        "name": "Tracked satellite"
+      },
       "antenna_azimuth": {
         "name": "Antenna azimuth"
       },
       "antenna_elevation": {
         "name": "Antenna elevation"
+      },
+      "radio_state": {
+        "name": "Radio state",
+        "state": {
+          "off": "Off",
+          "idle": "Idle",
+          "waiting": "Waiting at AOS",
+          "tracking": "Tracking",
+          "disconnected": "Disconnected"
+        }
+      },
+      "downlink_frequency": {
+        "name": "Downlink frequency"
+      },
+      "uplink_frequency": {
+        "name": "Uplink frequency"
+      },
+      "rx_frequency": {
+        "name": "RX frequency"
+      },
+      "tx_frequency": {
+        "name": "TX frequency"
       }
     },
     "switch": {
       "auto_track": {
         "name": "Auto track"
+      },
+      "radio_control": {
+        "name": "Radio control"
+      },
+      "link": {
+        "name": "Link RX/TX"
       }
     },
     "select": {
       "target": {
         "name": "Target"
+      },
+      "transponder": {
+        "name": "Transponder"
+      },
+      "ctcss_tone": {
+        "name": "CTCSS tone"
       }
     },
     "button": {
       "stop": {
         "name": "Stop"
+      },
+      "reset_position": {
+        "name": "Reset position"
+      },
+      "reset_offset": {
+        "name": "Reset offset"
       }
     },
     "binary_sensor": {
       "rotator_connected": {
         "name": "Rotator connected"
+      },
+      "rx_connected": {
+        "name": "RX connected"
+      },
+      "tx_connected": {
+        "name": "TX connected"
+      }
+    },
+    "number": {
+      "passband_position": {
+        "name": "Passband position"
+      },
+      "uplink_offset": {
+        "name": "Uplink offset"
       }
     }
   },
