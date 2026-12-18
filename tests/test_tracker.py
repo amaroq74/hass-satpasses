@@ -200,7 +200,7 @@ async def test_reconnects_with_backoff(hass, freezer, mock_feeds, rotator, caplo
     _entry, tracker = await setup_station(hass, rotator)
     await enable(hass, tracker)
     await rotator.drop()
-    lost = dt_util.utcnow() + SECOND
+    lost = dt_util.utcnow() + READBACK_IDLE
     await advance(hass, freezer, lost)  # the readback finds the connection gone
     assert tracker.state is TrackingState.DISCONNECTED
     assert tracker.connected is False
@@ -259,10 +259,11 @@ async def test_resends_aos_after_reconnect(hass, freezer, mock_feeds, rotator):
     await enable(hass, tracker)
     start = dt_util.utcnow()
     await rotator.drop()
-    await advance(hass, freezer, start + SECOND)
+    lost = start + READBACK_IDLE  # the readback finds the connection gone
+    await advance(hass, freezer, lost)
     assert tracker.state is TrackingState.DISCONNECTED
     sent = len(rotator.commands)
-    await advance(hass, freezer, start + 6 * SECOND)
+    await advance(hass, freezer, lost + 5 * SECOND)
     assert tracker.state is TrackingState.WAITING
     assert rotator.commands[sent] == aos_command(item)
 
@@ -519,3 +520,113 @@ async def test_remove_deletes_settings(
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert store.key not in hass_storage
+
+
+def warnings_with(caplog, text: str) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and text in record.getMessage()
+    ]
+
+
+async def test_rejections_logged_once(hass, freezer, mock_feeds, rotator, caplog):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    await enable(hass, tracker)
+    rotator.report = -1
+    for seconds in range(1, 6):
+        await advance(hass, freezer, item.aos + seconds * SECOND)
+    assert len(warnings_with(caplog, "did not accept")) == 1
+    rotator.report = 0
+    await advance(hass, freezer, item.aos + 6 * SECOND)
+    assert any(
+        record.levelno == logging.INFO and "accepted" in record.getMessage()
+        for record in caplog.records
+    )
+    rotator.report = -1
+    await advance(hass, freezer, item.aos + 7 * SECOND)
+    assert len(warnings_with(caplog, "did not accept")) == 2
+
+
+async def test_rejected_aos_is_retried(hass, freezer, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    rotator.report = -1
+    await enable(hass, tracker)
+    assert positions(rotator) == [aos_command(item)]
+    rotator.report = 0
+    start = dt_util.utcnow()
+    await advance(hass, freezer, start + SECOND)
+    assert positions(rotator) == [aos_command(item), aos_command(item)]
+    await advance(hass, freezer, start + 2 * SECOND)
+    assert positions(rotator) == [aos_command(item), aos_command(item)]
+
+
+@pytest.mark.parametrize("missing", ["elements", "position"])
+async def test_no_position_logged_once(
+    hass, freezer, mock_feeds, rotator, monkeypatch, caplog, missing
+):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    await enable(hass, tracker)
+    if missing == "elements":
+        monkeypatch.setattr(entry.runtime_data, "elements_for", lambda _id: None)
+    else:
+        monkeypatch.setattr(tracker_module, "position_at", lambda *_args: None)
+    for seconds in range(1, 4):
+        await advance(hass, freezer, item.aos + seconds * SECOND)
+    assert tracker.state is TrackingState.TRACKING
+    assert positions(rotator) == [aos_command(item)]
+    assert len(warnings_with(caplog, item.satellite)) == 1
+
+
+async def test_notifies_only_on_change(hass, freezer, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    await enable(hass, tracker)
+    updates = []
+    tracker.async_add_listener(lambda: updates.append(tracker.state))
+    start = dt_util.utcnow()
+    assert item.aos > start + 15 * SECOND
+    for seconds in range(1, 13):  # includes an idle readback
+        await advance(hass, freezer, start + seconds * SECOND)
+    assert updates == []
+    await advance(hass, freezer, item.aos + SECOND)
+    assert updates == [TrackingState.TRACKING]
+    await advance(hass, freezer, item.aos + 2 * SECOND)
+    assert len(updates) == 2  # the target position moved
+
+
+async def test_overlap_keeps_current_until_los(hass, freezer, mock_feeds, rotator):
+    entry, tracker = await setup_station(hass, rotator)
+    coordinator = entry.runtime_data
+    item = next_target(entry)
+    other = ISS if item.norad_id == RS44 else RS44
+    await enable(hass, tracker)
+    await advance(hass, freezer, item.aos + SECOND)
+    item = next_target(entry)  # perhaps newly predicted
+    # A new prediction brings another satellite's pass, in progress, which
+    # rose earlier, peaks higher and sets later.
+    rival = replace(
+        item,
+        norad_id=other,
+        satellite=str(other),
+        aos=item.aos - 30 * SECOND,
+        los=item.los + 60 * SECOND,
+        max_elevation=89.0,
+    )
+    coordinator.async_set_updated_data(
+        replace(coordinator.data, passes=[*coordinator.data.passes, rival])
+    )
+    await advance(hass, freezer, item.aos + 2 * SECOND)
+    assert tracker.target_pass == item
+    assert positions(rotator)[-1] == position_command(
+        entry, item, item.aos + 2 * SECOND
+    )
+    await advance(hass, freezer, item.los - SECOND)
+    assert tracker.target_pass == item
+    await advance(hass, freezer, item.los + SECOND)
+    assert tracker.target_pass == rival
+    assert tracker.state is TrackingState.TRACKING
+    assert positions(rotator)[-1] == position_command(entry, rival, item.los + SECOND)

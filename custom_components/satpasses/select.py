@@ -31,6 +31,11 @@ class TargetSelect(TrackerEntity, SelectEntity):
         super().__init__(entry, tracker)
         self._coordinator = entry.runtime_data
 
+    async def async_added_to_hass(self) -> None:
+        """Follow the tracker, and the coordinator for the satellite names."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._coordinator.async_add_listener(self._handle_update))
+
     def _names(self) -> dict[str, int | None]:
         """Return each option with its NORAD ID, in station order."""
         found = [

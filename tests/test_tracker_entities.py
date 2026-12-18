@@ -103,6 +103,20 @@ async def test_target_options(hass, mock_feeds, rotator):
     assert tracker.target_satellite is None
 
 
+async def test_target_options_follow_orbital_data(
+    hass, mock_feeds, rotator, monkeypatch
+):
+    entry, _tracker = await setup_station(hass, rotator)
+    coordinator = entry.runtime_data
+    found = coordinator.elements_for
+    monkeypatch.setattr(
+        coordinator, "elements_for", lambda n: None if n == 44909 else found(n)
+    )
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get(SELECT).attributes["options"] == ["Next pass", "ISS"]
+
+
 async def test_target_duplicate_names(hass, aioclient_mock, amsat_text, rotator):
     lines = amsat_text.splitlines()
     index = lines.index("RS-44")

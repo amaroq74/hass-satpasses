@@ -103,6 +103,8 @@ class AntennaTracker:
         self._retry_delay = RECONNECT_MIN
         self._failing = False
         self._position_failed = False
+        self._rejecting = False
+        self._shown: tuple[Any, ...] | None = None
         self._tick_task: asyncio.Task[None] | None = None
         self._tick_again = False
         self._connect_task: asyncio.Task[None] | None = None
@@ -169,6 +171,19 @@ class AntennaTracker:
 
     @callback
     def _notify(self) -> None:
+        """Call the listeners if anything the entities show has changed."""
+        shown = (
+            self.state,
+            self.target_satellite,
+            self._target_pass,
+            self._target_position,
+            self.antenna_position,
+            self.connected,
+            self._enabled,
+        )
+        if shown == self._shown:
+            return
+        self._shown = shown
         for update in list(self._listeners):
             update()
 
@@ -309,20 +324,29 @@ class AntennaTracker:
         """Calculate the position in the executor; None if it cannot be done."""
         elements = self._coordinator.elements_for(target.norad_id)
         if elements is None:
+            self._no_position(target, "no orbital data")
             return None
         try:
             position = await self._hass.async_add_executor_job(
                 position_at, elements, self._coordinator.station, now
             )
         except Exception as err:  # noqa: BLE001 - the timer must keep running
-            if not self._position_failed:
-                _LOGGER.warning(
-                    "Cannot calculate the position of %s: %s", target.satellite, err
-                )
-            self._position_failed = True
+            self._no_position(target, err)
+            return None
+        if position is None:
+            self._no_position(target, "unusable orbital data")
             return None
         self._position_failed = False
         return position
+
+    @callback
+    def _no_position(self, target: Pass, reason: object) -> None:
+        """Log the first failure to calculate a position, until one works."""
+        if not self._position_failed:
+            _LOGGER.warning(
+                "Cannot calculate the position of %s: %s", target.satellite, reason
+            )
+        self._position_failed = True
 
     @callback
     def _send(
@@ -340,6 +364,7 @@ class AntennaTracker:
         ):
             return  # skip this second rather than queue
         commands: list[_Command] = []
+        aos: Pass | None = None
         if in_pass:
             if position is not None:
                 commands.append(
@@ -350,17 +375,21 @@ class AntennaTracker:
                     )
                 )
             commands.append(("p",))
-        elif target is not None and self._aos_due(target):
-            self._sent_aos = target
-            commands.append(("P", rotator_azimuth(target.aos_azimuth), 0.0))
-        elif self._last_readback is None or now - self._last_readback >= READBACK_IDLE:
-            commands.append(("p",))
+        else:
+            if target is not None and self._aos_due(target):
+                aos = target
+                commands.append(("P", rotator_azimuth(target.aos_azimuth), 0.0))
+            if (
+                self._last_readback is None
+                or now - self._last_readback >= READBACK_IDLE
+            ):
+                commands.append(("p",))
         if not commands:
             return
         if ("p",) in commands:
             self._last_readback = now
         self._command_task = self._entry.async_create_background_task(
-            self._hass, self._async_send(commands), f"{DOMAIN} rotator command"
+            self._hass, self._async_send(commands, aos), f"{DOMAIN} rotator command"
         )
 
     def _aos_due(self, target: Pass) -> bool:
@@ -371,27 +400,47 @@ class AntennaTracker:
             or _azimuth_change(sent.aos_azimuth, target.aos_azimuth) >= _AOS_MOVED
         )
 
-    async def _async_send(self, commands: list[_Command]) -> None:
+    async def _async_send(self, commands: list[_Command], aos: Pass | None) -> None:
+        """Send the commands; aos is the pass whose AOS azimuth is among them."""
+        rejected = False
         try:
             for command in commands:
                 try:
                     if command[0] == "P":
                         _, azimuth, elevation = command
                         await self._client.set_position(azimuth, elevation)
+                        if aos is not None:
+                            self._sent_aos = aos  # only once it is accepted
+                            aos = None
                     else:
                         self._antenna_position = await self._client.get_position()
                 except (RotctldReportError, RotctldReplyError) as err:
-                    _LOGGER.warning(
-                        "The rotator at %s did not accept %s: %s",
-                        self._address,
-                        command[0],
-                        err,
-                    )
+                    rejected = True
+                    self._command_rejected(command[0], err)
         except RotctldConnectionError as err:
             self._connection_lost(err)
         else:
             self._connection_works()
+            if not rejected and self._rejecting:
+                self._rejecting = False
+                _LOGGER.info("The rotator at %s accepted commands again", self._address)
         self._notify()
+
+    @callback
+    def _command_rejected(self, command: str, err: RotctldError) -> None:
+        """Log the first rejected command, until all are accepted again."""
+        if not self._rejecting:
+            self._rejecting = True
+            _LOGGER.warning(
+                "The rotator at %s did not accept %s: %s", self._address, command, err
+            )
+        else:
+            _LOGGER.debug(
+                "The rotator at %s still did not accept %s: %s",
+                self._address,
+                command,
+                err,
+            )
 
     # The connection
 
