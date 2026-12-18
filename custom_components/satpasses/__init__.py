@@ -10,6 +10,19 @@ from .orbital_data import OrbitalData
 from .tracker import AntennaTracker, tracker_store
 
 PLATFORMS = [Platform.SENSOR]
+TRACKER_PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.SELECT,
+    Platform.SWITCH,
+]
+
+
+def _platforms(entry: SatPassesConfigEntry) -> list[Platform]:
+    """Return the platforms to load: the tracker ones only with a rotator."""
+    if entry.runtime_data.tracker is None:
+        return PLATFORMS
+    return PLATFORMS + TRACKER_PLATFORMS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -> bool:
@@ -25,7 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
         # reloaded station connects: the server takes only one client.
         entry.async_on_unload(tracker.async_stop)
         await tracker.async_start()
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     notifier = PassNotifier(hass, entry, coordinator)
     entry.async_on_unload(notifier.async_stop)
     await notifier.async_start()
@@ -34,7 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
 
 async def async_unload_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -> bool:
     """Unload one station."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return await hass.config_entries.async_unload_platforms(entry, _platforms(entry))
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -> None:

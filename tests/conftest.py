@@ -1,5 +1,6 @@
 """Shared fixtures and helpers."""
 
+import asyncio
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ from pytest_homeassistant_custom_component.common import (
 from sgp4.io import fix_checksum
 
 from custom_components.satpasses.const import AMSAT_URL, DOMAIN, SATNOGS_URL
+from custom_components.satpasses.pointing import choose_target
+from custom_components.satpasses.predictor import Pass
 from tests.fake_rotctld import FakeRotctld
 
 START = "2026-12-17 00:00:00+00:00"
@@ -86,3 +89,50 @@ async def rotator(socket_enabled):
     await server.start()
     yield server
     await server.close()
+
+
+async def setup_station(hass, rotator, **options):
+    """Set up a station with the fake rotator; return it and its tracker."""
+    entry = await setup_entry(
+        hass, rotator={"host": "127.0.0.1", "port": rotator.port}, **options
+    )
+    return entry, entry.runtime_data.tracker
+
+
+async def enable(hass, tracker) -> None:
+    """Turn Auto track on and wait until it has connected and sent."""
+    await tracker.async_set_enabled(True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def tick(hass, freezer, moment: datetime) -> None:
+    """Fire the timer at moment without waiting for commands to finish."""
+    freezer.move_to(moment)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+
+
+async def wait_until(condition) -> None:
+    """Let real loopback I/O run until condition() is true.
+
+    The frozen clock stops timed sleeps, so poll the loop instead.
+    """
+    for _ in range(10000):
+        if condition():
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("condition not met")
+
+
+def next_target(entry, norad_id: int | None = None) -> Pass:
+    """Return the pass the tracker should follow now."""
+    coordinator = entry.runtime_data
+    found = choose_target(
+        coordinator.data.passes,
+        dt_util.utcnow(),
+        coordinator.min_elevation,
+        norad_id,
+        None,
+    )
+    assert found is not None
+    return found

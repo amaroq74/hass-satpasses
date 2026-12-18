@@ -88,6 +88,48 @@
       },
       "data_age": {
         "name": "Orbital data age"
+      },
+      "tracking_state": {
+        "name": "Tracking state",
+        "state": {
+          "off": "Off",
+          "idle": "Idle",
+          "waiting": "Waiting at AOS",
+          "tracking": "Tracking",
+          "disconnected": "Disconnected"
+        }
+      },
+      "target_azimuth": {
+        "name": "Target azimuth"
+      },
+      "target_elevation": {
+        "name": "Target elevation"
+      },
+      "antenna_azimuth": {
+        "name": "Antenna azimuth"
+      },
+      "antenna_elevation": {
+        "name": "Antenna elevation"
+      }
+    },
+    "switch": {
+      "auto_track": {
+        "name": "Auto track"
+      }
+    },
+    "select": {
+      "target": {
+        "name": "Target"
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Stop"
+      }
+    },
+    "binary_sensor": {
+      "rotator_connected": {
+        "name": "Rotator connected"
       }
     }
   },
@@ -99,6 +141,11 @@
     "old_data": {
       "title": "Orbital data for {satellite} is out of date",
       "description": "The newest orbital data for {satellite} is more than 14 days old. Its passes are still listed and announced, but the times may be wrong.\n\nThis message disappears when newer data is downloaded. If it stays, check that Home Assistant can reach the internet."
+    }
+  },
+  "exceptions": {
+    "stop_failed": {
+      "message": "Cannot stop the rotator at {address}: {error}"
     }
   }
 }

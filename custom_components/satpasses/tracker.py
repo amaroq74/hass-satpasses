@@ -233,7 +233,9 @@ class AntennaTracker:
             await self._client.stop()
         except RotctldError as err:
             raise HomeAssistantError(
-                f"Cannot stop the rotator at {self._address}: {err}"
+                translation_domain=DOMAIN,
+                translation_key="stop_failed",
+                translation_placeholders={"address": self._address, "error": str(err)},
             ) from err
         finally:
             await self._async_disconnect()
