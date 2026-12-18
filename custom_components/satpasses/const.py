@@ -37,7 +37,6 @@ READBACK_IDLE = timedelta(seconds=10)
 COMMAND_TIMEOUT = 2.0
 RECONNECT_MIN = timedelta(seconds=5)
 RECONNECT_MAX = timedelta(seconds=60)
-MAX_ROTATOR_ELEVATION = 85.0
 
 
 def rotator_settings(options: Mapping[str, Any]) -> tuple[str, int] | None:
