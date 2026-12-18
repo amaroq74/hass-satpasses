@@ -1,0 +1,97 @@
+"""Calculate where to point an antenna, and which pass to follow.
+
+This module has no Home Assistant dependencies and does no network access.
+Its work is CPU-bound, so call position_at from an executor.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from math import isnan
+
+from skyfield.api import EarthSatellite, wgs84
+
+from .elements import ElementSet
+from .predictor import Pass, Station, _timescale
+
+_MAX_ROTATOR_ELEVATION = 85.0
+
+
+@dataclass(frozen=True, slots=True)
+class Position:
+    """Where a satellite is: true azimuth 0-360, elevation not clamped."""
+
+    azimuth: float
+    elevation: float
+
+
+def position_at(
+    item: ElementSet, station: Station, moment: datetime
+) -> Position | None:
+    """Return the satellite's position, or None if its elements are unusable."""
+    timescale = _timescale()
+    satellite = EarthSatellite(item.line1, item.line2, item.name, timescale)
+    ground = wgs84.latlon(
+        station.latitude, station.longitude, elevation_m=station.altitude
+    )
+    time = timescale.from_datetime(moment)
+    if satellite.at(time).message:
+        return None
+    elevation, azimuth, _ = (satellite - ground).at(time).altaz()
+    if isnan(azimuth.degrees) or isnan(elevation.degrees):
+        return None
+    return Position(float(azimuth.degrees), float(elevation.degrees))
+
+
+def rotator_azimuth(azimuth: float) -> float:
+    """Convert a true azimuth to one decimal in (-180, 180], 0 north, east positive."""
+    sent = round((azimuth + 180.0) % 360.0 - 180.0, 1)
+    if sent == -180.0:
+        return 180.0
+    if sent == 0.0:  # also turns -0.0 into 0.0
+        return 0.0
+    return sent
+
+
+def rotator_elevation(elevation: float) -> float:
+    """Clamp an elevation to 0-85 degrees and round it to one decimal."""
+    return round(min(max(elevation, 0.0), _MAX_ROTATOR_ELEVATION), 1)
+
+
+def display_azimuth(azimuth: float) -> int:
+    """Return a whole-degree azimuth in 0-359."""
+    return round(azimuth) % 360
+
+
+def same_pass(a: Pass, b: Pass) -> bool:
+    """Return whether a and b are one pass, perhaps with shifted times."""
+    return a.norad_id == b.norad_id and a.aos < b.los and b.aos < a.los
+
+
+def choose_target(
+    passes: Iterable[Pass],
+    now: datetime,
+    min_elevation: float,
+    satellite: int | None,
+    current: Pass | None,
+) -> Pass | None:
+    """Return the pass to follow, or None.
+
+    The current pass is kept, as its newly predicted object, while it lasts.
+    Otherwise take the earliest pass that has not ended.
+    """
+    wanted = sorted(
+        (
+            item
+            for item in passes
+            if item.los > now
+            and item.max_elevation >= min_elevation
+            and satellite in (None, item.norad_id)
+        ),
+        key=lambda item: item.aos,
+    )
+    if current is not None:
+        for item in wanted:
+            if same_pass(current, item):
+                return item
+    return wanted[0] if wanted else None
