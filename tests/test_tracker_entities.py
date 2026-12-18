@@ -1,10 +1,12 @@
 """Tests for the antenna tracking entities."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.util import dt as dt_util
 
 from custom_components.satpasses.const import AMSAT_URL, SATNOGS_URL
@@ -21,6 +23,7 @@ from .conftest import (
     renumber,
     setup_entry,
     setup_station,
+    wait_until,
 )
 
 SWITCH = "switch.satellite_passes_auto_track"
@@ -140,11 +143,32 @@ async def test_stop_button_unreachable(hass, mock_feeds, rotator):
     await tracker.async_set_enabled(True)
     await hass.async_block_till_done(wait_background_tasks=True)
     await rotator.close()
-    with pytest.raises(HomeAssistantError, match="rotator"):
+    with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
             "button", "press", {"entity_id": BUTTON}, blocking=True
         )
+    assert err.value.translation_key == "stop_failed"
     assert hass.states.get(SWITCH).state == STATE_OFF
+
+
+async def test_antenna_sensors_unavailable_during_stop(hass, mock_feeds, rotator):
+    _entry, tracker = await setup_station(hass, rotator)
+    rotator.hold = asyncio.Event()
+    press = hass.async_create_task(
+        hass.services.async_call(
+            "button", "press", {"entity_id": BUTTON}, blocking=True
+        )
+    )
+    await wait_until(lambda: "S" in rotator.commands)
+    assert tracker.connected
+    assert not tracker.enabled
+    for entity_id in (ANTENNA_AZ, ANTENNA_EL, CONNECTED):
+        await async_update_entity(hass, entity_id)
+    assert hass.states.get(ANTENNA_AZ).state == STATE_UNAVAILABLE
+    assert hass.states.get(ANTENNA_EL).state == STATE_UNAVAILABLE
+    assert hass.states.get(CONNECTED).state == STATE_OFF
+    rotator.hold.set()
+    await press
 
 
 async def test_tracking_state_sensor(hass, freezer, mock_feeds, rotator):

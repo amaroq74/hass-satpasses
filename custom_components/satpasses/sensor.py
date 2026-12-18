@@ -157,8 +157,8 @@ class _AntennaSensor(_AngleSensor):
 
     @property
     def available(self) -> bool:
-        """Return whether the rotator is connected."""
-        return self._tracker.connected
+        """Return whether Auto track is on and the rotator is connected."""
+        return self._tracker.enabled and self._tracker.connected
 
 
 class AntennaAzimuthSensor(_AntennaSensor):
