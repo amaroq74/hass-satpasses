@@ -166,6 +166,7 @@ on with the current position.
 | **Target** select | **Next pass** follows any satellite you chose. Or pick one satellite |
 | **Stop** button | Sends `S` to the rotator and turns Auto track off |
 | **Tracking state** | Off, Idle (no pass to follow), Waiting at AOS, Tracking or Disconnected |
+| **Tracked satellite** | The satellite whose pass is being followed or waited for, so you can see which one **Next pass** picked. Unknown when there is none |
 | **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Before the pass, the AOS position the antenna waits at. Shown even with Auto track off |
 | **Antenna azimuth**, **Antenna elevation** | Where the rotator says it is. Unavailable while Auto track is off |
 | **Rotator connected** | On while Home Assistant holds the connection |
@@ -181,6 +182,7 @@ type: entities
 entities:
   - switch.satellite_passes_auto_track
   - select.satellite_passes_target
+  - sensor.satellite_passes_tracked_satellite
   - sensor.satellite_passes_tracking_state
   - sensor.satellite_passes_target_azimuth
   - sensor.satellite_passes_target_elevation
@@ -233,8 +235,8 @@ only the NORAD ID is sent.
 - On a linear transponder the uplink moves with your position: the same way on
   a non-inverting transponder, the opposite way on an inverting one (such as
   RS-44), so your own signal stays at the same place in the passband.
-- **Link** on (the default) makes the TX follow the RX. Turn the RX dial and
-  the position changes, and the TX follows. With Link off the TX stays put
+- **Link RX/TX** on (the default) makes the TX follow the RX. Turn the RX dial
+  and the position changes, and the TX follows. With it off the TX stays put
   when you turn the RX dial: the offset changes instead, so that the uplink
   does not move. Turning the TX dial changes the offset directly.
 - Turn a radio's dial and Home Assistant reads it back each second and follows
@@ -256,7 +258,7 @@ middle of one. Receivers such as Gqrx use these to start and stop recording.
 | Entity | Notes |
 |---|---|
 | **Radio control** switch | Turns radio control on and off |
-| **Link** switch | The TX follows the RX, or not |
+| **Link RX/TX** switch | The TX follows the RX, or not |
 | **Transponder** select | The target satellite's transponders. Unavailable when it has none |
 | **CTCSS tone** select | None, or a standard tone, for the current transponder |
 | **Passband position**, **Uplink offset** | Numbers in Hz for the current transponder |
@@ -266,16 +268,17 @@ middle of one. Receivers such as Gqrx use these to start and stop recording.
 | **RX frequency**, **TX frequency** | The dial frequencies last sent, with Doppler |
 | **RX connected**, **TX connected** | On while Radio control is on and the connection is held |
 
-The **Target** select and the target sensors work with radios alone, without a
-rotator. Add an **Entities** card, changing the names if you chose another
+The **Target** select and the target sensors, including **Tracked
+satellite**, work with radios alone, without a rotator. Add an **Entities** card, changing the names if you chose another
 name during setup.
 
 ```yaml
 type: entities
 entities:
   - switch.satellite_passes_radio_control
-  - switch.satellite_passes_link
+  - switch.satellite_passes_link_rx_tx
   - select.satellite_passes_target
+  - sensor.satellite_passes_tracked_satellite
   - select.satellite_passes_transponder
   - number.satellite_passes_passband_position
   - number.satellite_passes_uplink_offset
@@ -308,7 +311,7 @@ itself when it is solved.
 ## Not included
 
 Maps, live position tracking and naked-eye visibility. Radio control
-tunes your radios but never transmits (see below).
+tunes your radios but never transmits (see Radio control above).
 
 ## Releasing
 

@@ -19,7 +19,7 @@ RS44_BEACON = "YAiZ4rWyaGKZq93BXHYUEw"
 SECOND = timedelta(seconds=1)
 P = "satellite_passes_"
 RADIO_CONTROL = f"switch.{P}radio_control"
-LINK = f"switch.{P}link"
+LINK = f"switch.{P}link_rx_tx"
 TRANSPONDER = f"select.{P}transponder"
 TONE = f"select.{P}ctcss_tone"
 POSITION = f"number.{P}passband_position"
