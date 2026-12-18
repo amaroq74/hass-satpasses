@@ -25,6 +25,7 @@ DEFAULT_ROTATOR_PORT = 4533
 
 AMSAT_URL = "https://www.amsat.org/amsat/ftp/keps/current/nasabare.txt"
 SATNOGS_URL = "https://db.satnogs.org/api/tle/"
+TRANSMITTERS_URL = "https://db.satnogs.org/api/transmitters/"
 
 LOOK_AHEAD = timedelta(days=7)
 LOOK_BACK = timedelta(hours=12)

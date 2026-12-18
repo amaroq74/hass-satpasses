@@ -9,6 +9,7 @@ from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
 from .notifier import PassNotifier, handled_store
 from .orbital_data import OrbitalData
 from .tracker import AntennaTracker, tracker_store
+from .transponder_data import TransponderData
 
 PLATFORMS = [Platform.SENSOR]
 TRACKER_PLATFORMS = [
@@ -83,5 +84,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -
 async def async_remove_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) -> None:
     """Delete the station's saved data."""
     await OrbitalData(hass, entry.entry_id).async_remove()
+    await TransponderData(hass, entry.entry_id).async_remove()
     await handled_store(hass, entry.entry_id).async_remove()
     await tracker_store(hass, entry.entry_id).async_remove()

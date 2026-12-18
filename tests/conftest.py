@@ -14,7 +14,12 @@ from pytest_homeassistant_custom_component.common import (
 )
 from sgp4.io import fix_checksum
 
-from custom_components.satpasses.const import AMSAT_URL, DOMAIN, SATNOGS_URL
+from custom_components.satpasses.const import (
+    AMSAT_URL,
+    DOMAIN,
+    SATNOGS_URL,
+    TRANSMITTERS_URL,
+)
 from custom_components.satpasses.pointing import choose_target
 from custom_components.satpasses.predictor import Pass
 from tests.fake_rotctld import FakeRotctld
@@ -40,7 +45,28 @@ def mock_feeds(aioclient_mock, amsat_text):
     """Serve the recorded AMSAT download, and no data from SatNOGS."""
     aioclient_mock.get(AMSAT_URL, text=amsat_text)
     aioclient_mock.get(SATNOGS_URL, json=[])
+    aioclient_mock.get(TRANSMITTERS_URL, json=[])
     return aioclient_mock
+
+
+def serve_transmitters(
+    aioclient_mock, amsat_text: str, records: dict[int, list[dict[str, Any]]]
+) -> None:
+    """Serve transmitter records per satellite, and the usual feeds.
+
+    The mock uses the first matching registration, so the specific URLs go
+    in before the generic ones.
+    """
+    aioclient_mock.clear_requests()
+    for norad_id, items in records.items():
+        aioclient_mock.get(
+            TRANSMITTERS_URL,
+            params={"format": "json", "satellite__norad_cat_id": str(norad_id)},
+            json=items,
+        )
+    aioclient_mock.get(AMSAT_URL, text=amsat_text)
+    aioclient_mock.get(SATNOGS_URL, json=[])
+    aioclient_mock.get(TRANSMITTERS_URL, json=[])
 
 
 def make_entry(**options: Any) -> MockConfigEntry:
