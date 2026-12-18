@@ -1,6 +1,6 @@
 # Radio Control: Design
 
-Status: draft 2026-12-18, after builder check. Items marked **(call)** were decided by the author,
+Status: approved 2026-12-18. Items marked **(call)** were decided by the author,
 not requested by the owner.
 
 ## Intent
