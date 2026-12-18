@@ -30,6 +30,7 @@ from .transponders import Transponder
 
 if TYPE_CHECKING:
     from .core import PassCore
+    from .radio import RadioController
     from .tracker import AntennaTracker
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,6 +81,7 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         self._cancel_boundary: CALLBACK_TYPE | None = None
         self.core: PassCore | None = None
         self.tracker: AntennaTracker | None = None
+        self.radio: RadioController | None = None
 
     @property
     def station(self) -> Station:

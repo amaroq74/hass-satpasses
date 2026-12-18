@@ -32,3 +32,28 @@ async def test_diagnostics_redacts_rotator_host(hass, freezer, mock_feeds):
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["options"]["rotator"] == {"host": "**REDACTED**", "port": 4533}
     assert "10.1.2.3" not in json.dumps(result)
+
+
+async def test_diagnostics_redacts_radio_hosts(hass, freezer, mock_feeds):
+    freezer.move_to(START)
+    radios = {
+        "rx_host": "10.1.2.3",
+        "rx_port": 4532,
+        "tx_host": "10.1.2.4",
+        "tx_port": 4533,
+        "signal_aos_los": False,
+        "default_offset": 0,
+    }
+    entry = await setup_entry(hass, radios=radios)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["options"]["radios"] == {
+        **radios,
+        "rx_host": "**REDACTED**",
+        "tx_host": "**REDACTED**",
+    }
+    text = json.dumps(result)
+    assert "10.1.2.3" not in text
+    assert "10.1.2.4" not in text
+    assert result["radio"] is None
+    assert result["core"] is not None
+    assert result["tracker"] is None

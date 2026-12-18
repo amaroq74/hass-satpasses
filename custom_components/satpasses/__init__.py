@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import rotator_settings
+from .const import radio_settings, rotator_settings
 from .coordinator import SatPassesConfigEntry, SatPassesCoordinator
 from .core import PassCore, core_store
 from .notifier import PassNotifier, handled_store
@@ -53,8 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
     await coordinator.async_start()
     entry.runtime_data = coordinator
     rotator = rotator_settings(entry.options)
+    radios = radio_settings(entry.options)
     core: PassCore | None = None
-    if rotator is not None:  # a rotator, or radios, need a core
+    if rotator is not None or radios is not None:  # either needs a core
         core = PassCore(hass, entry, coordinator)
         coordinator.core = core
         # Unload runs these last first: the tracker stops before the core.
@@ -62,7 +63,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SatPassesConfigEntry) ->
         await core.async_start()
     else:
         await _async_forget(hass, entry, core_store, CORE_KEYS)
-    if rotator is not None and core is not None:
+    if rotator is not None:
+        assert core is not None
         host, port = rotator
         tracker = AntennaTracker(hass, entry, core, host, port)
         coordinator.tracker = tracker

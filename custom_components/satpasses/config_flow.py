@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     LocationSelector,
     NumberSelector,
     NumberSelectorConfig,
@@ -29,18 +30,27 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_ALTITUDE,
+    CONF_DEFAULT_OFFSET,
     CONF_LEAD_TIME,
     CONF_LOCATION,
     CONF_MIN_ELEVATION,
     CONF_PASS_COUNT,
+    CONF_RADIOS,
     CONF_ROTATOR,
+    CONF_RX_HOST,
+    CONF_RX_PORT,
     CONF_SATELLITES,
+    CONF_SIGNAL_AOS_LOS,
+    CONF_TX_HOST,
+    CONF_TX_PORT,
     DEFAULT_LEAD_TIME,
     DEFAULT_MIN_ELEVATION,
     DEFAULT_NAME,
     DEFAULT_PASS_COUNT,
+    DEFAULT_RIG_PORT,
     DEFAULT_ROTATOR_PORT,
     DOMAIN,
+    OFFSET_LIMIT,
 )
 from .elements import ElementSet
 from .orbital_data import OrbitalDataError, fetch_amsat
@@ -110,6 +120,7 @@ def _schema(
         CONF_LEAD_TIME: _number("min", minimum=1, maximum=120),
     }
     rotator = values.get(CONF_ROTATOR) or {}
+    radios = values.get(CONF_RADIOS) or {}
     fields: dict[probatio.Marker, Any] = {
         probatio.Required(key, default=values[key]): selector
         for key, selector in selectors.items()
@@ -123,6 +134,33 @@ def _schema(
                 probatio.Required(
                     CONF_PORT, default=rotator.get(CONF_PORT, DEFAULT_ROTATOR_PORT)
                 ): _number(minimum=1, maximum=65535),
+            }
+        ),
+        {"collapsed": True},
+    )
+    fields[probatio.Required(CONF_RADIOS, default={})] = section(
+        probatio.Schema(
+            {
+                probatio.Required(
+                    CONF_RX_HOST, default=radios.get(CONF_RX_HOST, "")
+                ): TextSelector(),
+                probatio.Required(
+                    CONF_RX_PORT, default=radios.get(CONF_RX_PORT, DEFAULT_RIG_PORT)
+                ): _number(minimum=1, maximum=65535),
+                probatio.Required(
+                    CONF_TX_HOST, default=radios.get(CONF_TX_HOST, "")
+                ): TextSelector(),
+                probatio.Required(
+                    CONF_TX_PORT, default=radios.get(CONF_TX_PORT, DEFAULT_RIG_PORT)
+                ): _number(minimum=1, maximum=65535),
+                probatio.Required(
+                    CONF_SIGNAL_AOS_LOS,
+                    default=radios.get(CONF_SIGNAL_AOS_LOS, False),
+                ): BooleanSelector(),
+                probatio.Required(
+                    CONF_DEFAULT_OFFSET,
+                    default=radios.get(CONF_DEFAULT_OFFSET, 0),
+                ): _number("Hz", minimum=-OFFSET_LIMIT, maximum=OFFSET_LIMIT),
             }
         ),
         {"collapsed": True},
@@ -143,6 +181,11 @@ def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
             errors[CONF_SATELLITES] = "no_satellites"
     location = user_input[CONF_LOCATION]
     rotator = user_input[CONF_ROTATOR]
+    radios = user_input[CONF_RADIOS]
+    rx_host = radios[CONF_RX_HOST].strip()
+    tx_host = radios[CONF_TX_HOST].strip()
+    if bool(rx_host) != bool(tx_host):
+        errors[CONF_RADIOS] = "one_radio"
     return {
         CONF_LOCATION: {
             "latitude": location["latitude"],
@@ -156,6 +199,14 @@ def _validate(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, 
         CONF_ROTATOR: {
             CONF_HOST: rotator[CONF_HOST].strip(),
             CONF_PORT: int(rotator[CONF_PORT]),
+        },
+        CONF_RADIOS: {
+            CONF_RX_HOST: rx_host,
+            CONF_RX_PORT: int(radios[CONF_RX_PORT]),
+            CONF_TX_HOST: tx_host,
+            CONF_TX_PORT: int(radios[CONF_TX_PORT]),
+            CONF_SIGNAL_AOS_LOS: bool(radios[CONF_SIGNAL_AOS_LOS]),
+            CONF_DEFAULT_OFFSET: int(radios[CONF_DEFAULT_OFFSET]),
         },
     }, errors
 
