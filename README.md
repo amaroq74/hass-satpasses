@@ -8,6 +8,7 @@ before each one starts.
   always at the 0° horizon, whatever minimum elevation you choose.
 - Each pass fires one event before AOS. A ready-made blueprint turns it into a
   speaker announcement, a phone notification or anything else.
+- An antenna rotator can follow each pass. This is optional.
 - Passes are calculated on your own Home Assistant, so they keep working when
   the internet is down. No account or API key is needed.
 
@@ -34,6 +35,8 @@ integration's page. Changes take effect without a restart.
 | Minimum elevation | 10° | Passes that peak below this are neither listed nor announced |
 | Number of passes | 10 | 1 to 50. Passes are searched up to 7 days ahead |
 | Alert lead time | 10 min | 1 to 120 minutes before AOS |
+| Rotator host | empty | Address of your `rotctld` server. Leave empty if you have no rotator |
+| Rotator port | 4533 | 1 to 65535. 4533 is the `rotctld` default |
 
 ## Sensors
 
@@ -125,6 +128,63 @@ before a pass, the event fires late, with the minutes that are really left.
 | `minutes` | Minutes until AOS |
 | `title`, `message`, `spoken` | Ready-made text, with times in your timezone |
 
+## Antenna tracking
+
+Home Assistant can point your antenna rotator at each pass. It needs a server
+that speaks the Hamlib `rotctld` protocol, such as `rotctld` itself. Set the
+**Rotator** section in the settings, for example host `192.0.2.10` and port
+`4533`. With the host empty, none of the entities below exist.
+
+Auto track starts off. Turn it on and Home Assistant connects to the server.
+Turn it off and it lets go.
+
+- **During a pass**, from AOS to LOS, it sends the satellite's position once a
+  second.
+- **Between passes**, the antenna waits at the azimuth of the next AOS, at 0°
+  elevation, ready for the satellite to rise.
+- If you turn Auto track on in the middle of a pass, it joins the pass where
+  the satellite is now.
+
+Azimuth is sent from −180 to 180, with north at 0, east positive and due south
+at 180. Elevation is sent from 0 to 85. Only passes that reach your minimum
+elevation are followed. The dashboard shows azimuths from 0 to 360, like the
+pass list.
+
+The server allows one connection. Home Assistant holds it only while Auto track
+is on. When Auto track is off, Gpredict or another program can use the server.
+If the server goes away, Home Assistant keeps trying to reconnect, then carries
+on with the current position.
+
+| Entity | Notes |
+|---|---|
+| **Auto track** switch | Turns tracking on and off |
+| **Target** select | **Next pass** follows any satellite you chose. Or pick one satellite |
+| **Stop** button | Sends `S` to the rotator and turns Auto track off |
+| **Tracking state** | Off, Idle (no pass to follow), Waiting at AOS, Tracking or Disconnected |
+| **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Shown even with Auto track off |
+| **Antenna azimuth**, **Antenna elevation** | Where the rotator says it is. Unavailable while Auto track is off |
+| **Rotator connected** | On while Home Assistant holds the connection |
+
+When two passes overlap, it finishes the current pass before moving on. If you
+change the target, it takes effect at once.
+
+Add an **Entities** card. If you chose another name during setup, change the
+entity names to match.
+
+```yaml
+type: entities
+entities:
+  - switch.satellite_passes_auto_track
+  - select.satellite_passes_target
+  - sensor.satellite_passes_tracking_state
+  - sensor.satellite_passes_target_azimuth
+  - sensor.satellite_passes_target_elevation
+  - sensor.satellite_passes_antenna_azimuth
+  - sensor.satellite_passes_antenna_elevation
+  - binary_sensor.satellite_passes_rotator_connected
+  - button.satellite_passes_stop
+```
+
 ## Orbital data
 
 Orbital data is downloaded once a day from
@@ -145,7 +205,7 @@ itself when it is solved.
 
 ## Not included
 
-Rotator and rig control, Doppler, maps, live position tracking and naked-eye
+Rig control, Doppler, maps, live position tracking and naked-eye
 visibility.
 
 ## Releasing

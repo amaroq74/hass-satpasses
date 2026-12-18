@@ -5,10 +5,15 @@ from pathlib import Path
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, section
 
 from custom_components.satpasses.config_flow import parse_satellites
-from custom_components.satpasses.const import AMSAT_URL, DOMAIN, SATNOGS_URL
+from custom_components.satpasses.const import (
+    AMSAT_URL,
+    DOMAIN,
+    SATNOGS_URL,
+    rotator_settings,
+)
 
 from .conftest import NEXT_PASS, START, setup_entry
 
@@ -22,6 +27,7 @@ OPTION_FIELDS = {
     "min_elevation",
     "pass_count",
     "lead_time",
+    "rotator",
 }
 
 
@@ -47,7 +53,14 @@ def fields(result) -> dict:
 
 def defaults(result) -> dict:
     """Return the form's prefilled values."""
-    return {str(key): key.default() for key in result["data_schema"].schema}
+    return {
+        str(key): (
+            {str(inner): inner.default() for inner in value.schema.schema}
+            if isinstance(value, section)
+            else key.default()
+        )
+        for key, value in result["data_schema"].schema.items()
+    }
 
 
 async def test_full_setup(hass, mock_feeds):
@@ -72,6 +85,7 @@ async def test_full_setup(hass, mock_feeds):
         "min_elevation": 10.0,
         "pass_count": 5,
         "lead_time": 10,
+        "rotator": {"host": "", "port": 4533},
     }
     assert isinstance(options["altitude"], float)
     assert isinstance(options["min_elevation"], float)
@@ -142,6 +156,7 @@ async def test_options_are_prefilled_and_reload(hass, mock_feeds):
     assert defaults(result) == {
         **entry.options,
         "satellites": ["25544", "44909"],
+        "rotator": {"host": "", "port": 4533},
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"min_elevation": 45}
@@ -172,10 +187,68 @@ async def test_options_reject_invalid_satellites(hass, mock_feeds):
     assert result["errors"] == {"satellites": "invalid_norad_id"}
 
 
+async def test_setup_with_rotator(hass, mock_feeds):
+    result = await open_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "name": "Home",
+            "satellites": ["44909"],
+            "rotator": {"host": " 127.0.0.1 ", "port": 4533},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"]["rotator"] == {"host": "127.0.0.1", "port": 4533}
+    assert isinstance(result["options"]["rotator"]["port"], int)
+
+
+async def test_setup_without_rotator(hass, mock_feeds):
+    result = await open_form(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"name": "Home", "satellites": ["44909"]}
+    )
+    assert result["options"]["rotator"] == {"host": "", "port": 4533}
+
+
+async def test_rotator_section_is_collapsed(hass, mock_feeds):
+    result = await open_form(hass)
+    assert fields(result)["rotator"].options["collapsed"] is True
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert fields(result)["rotator"].options["collapsed"] is True
+
+
+async def test_options_form_defaults_for_old_entry(hass, mock_feeds):
+    entry = await setup_entry(hass)
+    assert "rotator" not in entry.options
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert defaults(result)["rotator"] == {"host": "", "port": 4533}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"min_elevation": 45}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["rotator"] == {"host": "", "port": 4533}
+
+
+def test_rotator_settings():
+    assert rotator_settings({}) is None
+    assert rotator_settings({"rotator": {"host": "", "port": 4533}}) is None
+    assert rotator_settings({"rotator": {"host": "10.0.0.5", "port": 4533}}) == (
+        "10.0.0.5",
+        4533,
+    )
+
+
 def test_every_error_and_field_has_text():
     text = json.loads(TRANSLATIONS.read_text())
     errors = {"cannot_load_satellites", "invalid_norad_id", "no_satellites"}
     assert set(text["config"]["error"]) == errors
     assert set(text["options"]["error"]) == errors
-    assert set(text["config"]["step"]["user"]["data"]) == OPTION_FIELDS | {"name"}
-    assert set(text["options"]["step"]["init"]["data"]) == OPTION_FIELDS
+    assert set(text["config"]["step"]["user"]["data"]) == (
+        OPTION_FIELDS - {"rotator"} | {"name"}
+    )
+    assert set(text["options"]["step"]["init"]["data"]) == OPTION_FIELDS - {"rotator"}
+    section = text["config"]["step"]["user"]["sections"]["rotator"]
+    assert set(section["data"]) == {"host", "port"}
+    assert set(section["data_description"]) == {"port"}
+    assert text["options"]["step"]["init"]["sections"]["rotator"] == section

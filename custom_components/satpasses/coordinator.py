@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -22,8 +22,12 @@ from .const import (
     MAX_ELEMENT_AGE,
     UPDATE_INTERVAL,
 )
+from .elements import ElementSet
 from .orbital_data import OrbitalData
 from .predictor import Pass, Prediction, Station, list_passes, predict
+
+if TYPE_CHECKING:
+    from .tracker import AntennaTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +74,18 @@ class SatPassesCoordinator(DataUpdateCoordinator[Prediction]):
         )
         self._issues: set[str] = set()
         self._cancel_boundary: CALLBACK_TYPE | None = None
+        self.tracker: AntennaTracker | None = None
+
+    @property
+    def station(self) -> Station:
+        """Return the station's location."""
+        return self._station
+
+    def elements_for(self, norad_id: int) -> ElementSet | None:
+        """Return a satellite's elements, or None if missing or unusable."""
+        if self.data is not None and norad_id in self.data.unusable:
+            return None
+        return self.orbital_data.elements.get(norad_id)
 
     @property
     def has_data(self) -> bool:
