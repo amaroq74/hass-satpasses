@@ -7,6 +7,7 @@ from datetime import timedelta
 import pytest
 from homeassistant.util import dt as dt_util
 
+from custom_components.satpasses.hamlib import RigctldClient
 from custom_components.satpasses.radio import RadioState
 from custom_components.satpasses.tuning import (
     Tuning,
@@ -21,6 +22,7 @@ from .conftest import (
     advance,
     enable,
     next_target,
+    positions,
     setup_radios,
     tick,
     wait_until,
@@ -340,6 +342,61 @@ async def test_one_radio_down(hass, freezer, radio_feeds, rx_radio, tx_radio, ca
         if record.levelno == logging.WARNING and "TX radio" in record.getMessage()
     ]
     assert len(warnings) == 1
+
+
+async def test_one_radio_down_antenna_keeps_tracking(
+    hass, freezer, radio_feeds, rx_radio, tx_radio, rotator
+):
+    entry, radio, item = await start(
+        hass, rx_radio, tx_radio, rotator={"host": "127.0.0.1", "port": rotator.port}
+    )
+    await enable(hass, entry.runtime_data.tracker)
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    await tx_radio.close()
+    for second in range(3, 15):
+        before_rx = len(sets(rx_radio))
+        before_p = len(positions(rotator))
+        await advance(hass, freezer, item.aos + second * SECOND)
+        assert len(sets(rx_radio)) == before_rx + 1
+        assert len(positions(rotator)) == before_p + 1
+    assert radio.state is RadioState.DISCONNECTED
+
+
+async def test_off_on_while_connecting_reconnects(
+    hass, freezer, radio_feeds, rx_radio, tx_radio, monkeypatch
+):
+    _entry, radio, item = await start(hass, rx_radio, tx_radio)
+    gate = asyncio.Event()  # holds the connect attempts
+    release = asyncio.Event()  # holds their cancellation
+    cancelled = []
+    connect = RigctldClient.connect
+
+    async def slow_connect(self):
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            cancelled.append(self)
+            await release.wait()
+            raise
+        await connect(self)
+
+    monkeypatch.setattr(RigctldClient, "connect", slow_connect)
+    await radio.async_set_enabled(True)
+    off = hass.async_create_task(radio.async_set_enabled(False))
+    await wait_until(lambda: len(cancelled) == 2)  # off waits for the connects
+    await radio.async_set_enabled(True)  # on again before off has finished
+    gate.set()
+    release.set()
+    await off
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert radio.enabled is True
+    assert radio.rx_connected is True
+    assert radio.tx_connected is True
+    assert len(sets(rx_radio)) == 1  # pretuned on connecting
+    assert len(sets(tx_radio)) == 1
+    await advance(hass, freezer, item.aos + SECOND)
+    assert len(sets(rx_radio)) == 2
+    assert len(sets(tx_radio)) == 2
 
 
 async def test_reconnects_and_retunes(hass, freezer, radio_feeds, rx_radio, tx_radio):

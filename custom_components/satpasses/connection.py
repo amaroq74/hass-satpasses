@@ -133,3 +133,7 @@ class ServerConnection:
         self._failing = False
         self._retry_delay = RECONNECT_MIN
         self._reconnected = False
+        if self._active:
+            # start() ran while this waited, and found the old connection
+            # or connect attempt still there: connect now in its place.
+            self.start()
