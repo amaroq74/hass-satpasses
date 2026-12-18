@@ -1,6 +1,6 @@
 # Antenna Tracking: Design
 
-Status: draft 2026-12-17, awaiting owner approval. Items marked **(call)** were decided by the author,
+Status: approved 2026-12-17. Items marked **(call)** were decided by the author,
 not requested by the owner.
 
 ## Intent
