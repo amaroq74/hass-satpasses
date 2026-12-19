@@ -146,6 +146,9 @@
       "tracked_satellite": {
         "name": "Tracked satellite"
       },
+      "tracked_aos": {
+        "name": "Tracked AOS"
+      },
       "antenna_azimuth": {
         "name": "Antenna azimuth"
       },
