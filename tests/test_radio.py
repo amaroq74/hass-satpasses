@@ -54,6 +54,11 @@ def sets(server) -> list[str]:
     return [command for command in server.commands if command.startswith("F ")]
 
 
+def every_second(hz: int, seconds: int) -> list[str]:
+    """Return the commands of seconds that read the dial, then set and read it."""
+    return ["f", f"F {hz}", "f"] * seconds
+
+
 def rate(entry) -> float:
     """Return this second's range rate."""
     return entry.runtime_data.core.target_position.range_rate
@@ -84,7 +89,9 @@ async def test_off_by_default_and_no_connection(
     assert radio.state is RadioState.OFF
 
 
-async def test_pretunes_at_aos(hass, freezer, radio_feeds, rx_radio, tx_radio):
+async def test_tunes_for_aos_every_second_between_passes(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
     entry, radio, item = await start(hass, rx_radio, tx_radio)
     core = entry.runtime_data.core
     now = dt_util.utcnow()
@@ -99,12 +106,63 @@ async def test_pretunes_at_aos(hass, freezer, radio_feeds, rx_radio, tx_radio):
     aos_rate = core.aos_range_rate
     rx = rx_dial(downlink_at(t, Tuning()), aos_rate)
     tx = tx_dial(uplink_at(t, Tuning()), aos_rate)
-    assert rx_radio.commands == ["M USB 0", f"F {rx}", "f"]
-    assert tx_radio.commands == ["M LSB 0", "U TONE 0", f"F {tx}", "f"]
+    # Set up once, then read and set each second at AOS's frequencies.
+    # Turning Radio control on tunes at once. That first tune sends the modes,
+    # so the next second does not read the dials; after that each second does.
+    setup_rx = ["M USB 0", f"F {rx}", "f", f"F {rx}", "f"]
+    setup_tx = ["M LSB 0", "U TONE 0", f"F {tx}", "f", f"F {tx}", "f"]
+    assert rx_radio.commands == setup_rx + every_second(rx, 4)
+    assert tx_radio.commands == setup_tx + every_second(tx, 4)
     assert radio.rx_hz == rx
     assert radio.tx_hz == tx
     assert radio.downlink_hz == t.downlink_centre
     assert radio.uplink_hz == t.uplink_centre
+
+
+async def test_dial_turned_before_aos_sets_the_spot(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, item = await start(hass, rx_radio, tx_radio)
+    t = radio.transponder
+    aos_rate = entry.runtime_data.core.aos_range_rate
+    now = dt_util.utcnow()
+    await enable(hass, radio)
+    for second in range(1, 3):
+        await advance(hass, freezer, now + second * SECOND)
+    rx_radio.frequency += 5_000
+    await advance(hass, freezer, now + 3 * SECOND)
+    assert abs(radio.tuning.position - 5_000) <= 2
+    assert radio.tuning.offset == 0  # linked: the TX followed
+    tx_radio.frequency += 1_000
+    await advance(hass, freezer, now + 4 * SECOND)
+    assert abs(radio.tuning.position - 5_000) <= 2
+    assert abs(radio.tuning.offset - 1_000) <= 2
+    assert rx_radio.frequency == rx_dial(downlink_at(t, radio.tuning), aos_rate)
+    assert tx_radio.frequency == tx_dial(uplink_at(t, radio.tuning), aos_rate)
+    # The spot carries into the pass.
+    await advance(hass, freezer, item.aos + SECOND)
+    await advance(hass, freezer, item.aos + 2 * SECOND)
+    assert abs(radio.tuning.position - 5_000) <= 2
+    assert abs(radio.tuning.offset - 1_000) <= 2
+    assert radio.state is RadioState.TRACKING
+
+
+async def test_new_target_pass_ignores_the_dial_once(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, _item = await start(hass, rx_radio, tx_radio)
+    now = dt_util.utcnow()
+    await enable(hass, radio)
+    for second in range(1, 3):
+        await advance(hass, freezer, now + second * SECOND)
+    await entry.runtime_data.core.async_set_target(SO50)
+    rx_radio.frequency += 5_000  # turned in the same second as the change
+    rx_radio.commands.clear()
+    await advance(hass, freezer, now + 3 * SECOND)
+    await advance(hass, freezer, now + 4 * SECOND)
+    assert radio.satellite == SO50
+    assert radio.tuning.position == 0
+    assert rx_radio.commands[0] != "f"  # not read for the new pass
 
 
 async def test_tunes_every_second_with_doppler(
@@ -228,7 +286,8 @@ async def test_first_second_of_pass_ignores_dial(
     pretuned = rx_dial(
         downlink_at(t, Tuning(2_000, 0)), entry.runtime_data.core.aos_range_rate
     )
-    assert rx_radio.commands == ["M USB 0", f"F {pretuned}", "f"]  # no dial reads
+    setup = ["M USB 0", f"F {pretuned}", "f", f"F {pretuned}", "f"]
+    assert rx_radio.commands == setup + every_second(pretuned, 1)
     rx_radio.frequency += 1_000_000
     rx_radio.commands.clear()
     await advance(hass, freezer, item.aos + SECOND)
@@ -285,11 +344,9 @@ async def test_downlink_only_tunes_rx(hass, freezer, radio_feeds, rx_radio, tx_r
     for second in range(1, 4):
         await advance(hass, freezer, now + second * SECOND)
     aos_rate = entry.runtime_data.core.aos_range_rate
-    assert rx_radio.commands == [
-        "M CW 0",
-        f"F {rx_dial(t.downlink_centre, aos_rate)}",
-        "f",
-    ]
+    rx = rx_dial(t.downlink_centre, aos_rate)
+    setup = ["M CW 0", f"F {rx}", "f", f"F {rx}", "f"]
+    assert rx_radio.commands == setup + every_second(rx, 2)
     assert tx_radio.commands == []
     assert radio.tx_hz is None
 
