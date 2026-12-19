@@ -18,7 +18,7 @@ from .tracker import AntennaTracker, tracker_store
 from .transponder_data import TransponderData
 
 PLATFORMS = [Platform.SENSOR]
-CORE_PLATFORMS = [Platform.SELECT]
+CORE_PLATFORMS = [Platform.IMAGE, Platform.SELECT]
 TRACKER_PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
@@ -33,7 +33,13 @@ RADIO_PLATFORMS = [
     Platform.SWITCH,
 ]
 # The translation keys, and unique ID suffixes, of the core's entities.
-CORE_KEYS = {"target", "target_azimuth", "target_elevation", "tracked_satellite"}
+CORE_KEYS = {
+    "target",
+    "target_azimuth",
+    "target_elevation",
+    "tracked_satellite",
+    "sky_plot",
+}
 # The translation keys, and unique ID suffixes, of the tracker entities.
 TRACKER_KEYS = {
     "auto_track",

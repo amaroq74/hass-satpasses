@@ -226,6 +226,11 @@
       "uplink_offset": {
         "name": "Uplink offset"
       }
+    },
+    "image": {
+      "sky_plot": {
+        "name": "Sky plot"
+      }
     }
   },
   "issues": {

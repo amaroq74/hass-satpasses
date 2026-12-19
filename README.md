@@ -192,6 +192,30 @@ entities:
   - button.satellite_passes_stop
 ```
 
+### Sky plot
+
+Stations with a rotator or radios also get a **Sky plot** image. It shows the
+pass being followed on a polar plot, with north at the top, east on the right,
+the horizon as the outer ring and the zenith in the middle:
+
+- **Blue line:** the pass's track, with a dot at AOS and a square at LOS.
+- **Orange dot:** the satellite, during the pass.
+- **Pink ring:** where the antenna actually is, as the rotator reports it,
+  while Auto track is on. See at a glance whether it keeps up.
+- **Below the plot:** the satellite, AOS and LOS in local time, and the
+  maximum elevation. With no pass to follow it says **No pass**.
+
+Between passes it shows the next pass's track. During a pass it is redrawn at
+most every 2 seconds. The background is transparent, so it suits light and
+dark dashboards.
+
+```yaml
+type: picture-entity
+entity: image.satellite_passes_sky_plot
+show_state: false
+show_name: false
+```
+
 ## Radio control
 
 Home Assistant can tune a receiver and a transmitter through each pass,
