@@ -125,41 +125,53 @@ def _schema(
         probatio.Required(key, default=values[key]): selector
         for key, selector in selectors.items()
     }
-    fields[probatio.Required(CONF_ROTATOR, default={})] = section(
+    rotator = {
+        CONF_HOST: rotator.get(CONF_HOST, ""),
+        CONF_PORT: rotator.get(CONF_PORT, DEFAULT_ROTATOR_PORT),
+    }
+    radios = {
+        CONF_RX_HOST: radios.get(CONF_RX_HOST, ""),
+        CONF_RX_PORT: radios.get(CONF_RX_PORT, DEFAULT_RIG_PORT),
+        CONF_TX_HOST: radios.get(CONF_TX_HOST, ""),
+        CONF_TX_PORT: radios.get(CONF_TX_PORT, DEFAULT_RIG_PORT),
+        CONF_SIGNAL_AOS_LOS: radios.get(CONF_SIGNAL_AOS_LOS, False),
+        CONF_DEFAULT_OFFSET: radios.get(CONF_DEFAULT_OFFSET, 0),
+    }
+    # The frontend fills a section from the section's own default, so that
+    # default carries the saved values, not only the fields inside it.
+    fields[probatio.Required(CONF_ROTATOR, default=rotator)] = section(
         probatio.Schema(
             {
                 probatio.Required(
-                    CONF_HOST, default=rotator.get(CONF_HOST, "")
+                    CONF_HOST, default=rotator[CONF_HOST]
                 ): TextSelector(),
-                probatio.Required(
-                    CONF_PORT, default=rotator.get(CONF_PORT, DEFAULT_ROTATOR_PORT)
-                ): _number(minimum=1, maximum=65535),
+                probatio.Required(CONF_PORT, default=rotator[CONF_PORT]): _number(
+                    minimum=1, maximum=65535
+                ),
             }
         ),
         {"collapsed": True},
     )
-    fields[probatio.Required(CONF_RADIOS, default={})] = section(
+    fields[probatio.Required(CONF_RADIOS, default=radios)] = section(
         probatio.Schema(
             {
                 probatio.Required(
-                    CONF_RX_HOST, default=radios.get(CONF_RX_HOST, "")
+                    CONF_RX_HOST, default=radios[CONF_RX_HOST]
                 ): TextSelector(),
+                probatio.Required(CONF_RX_PORT, default=radios[CONF_RX_PORT]): _number(
+                    minimum=1, maximum=65535
+                ),
                 probatio.Required(
-                    CONF_RX_PORT, default=radios.get(CONF_RX_PORT, DEFAULT_RIG_PORT)
-                ): _number(minimum=1, maximum=65535),
-                probatio.Required(
-                    CONF_TX_HOST, default=radios.get(CONF_TX_HOST, "")
+                    CONF_TX_HOST, default=radios[CONF_TX_HOST]
                 ): TextSelector(),
+                probatio.Required(CONF_TX_PORT, default=radios[CONF_TX_PORT]): _number(
+                    minimum=1, maximum=65535
+                ),
                 probatio.Required(
-                    CONF_TX_PORT, default=radios.get(CONF_TX_PORT, DEFAULT_RIG_PORT)
-                ): _number(minimum=1, maximum=65535),
-                probatio.Required(
-                    CONF_SIGNAL_AOS_LOS,
-                    default=radios.get(CONF_SIGNAL_AOS_LOS, False),
+                    CONF_SIGNAL_AOS_LOS, default=radios[CONF_SIGNAL_AOS_LOS]
                 ): BooleanSelector(),
                 probatio.Required(
-                    CONF_DEFAULT_OFFSET,
-                    default=radios.get(CONF_DEFAULT_OFFSET, 0),
+                    CONF_DEFAULT_OFFSET, default=radios[CONF_DEFAULT_OFFSET]
                 ): _number("Hz", minimum=-OFFSET_LIMIT, maximum=OFFSET_LIMIT),
             }
         ),

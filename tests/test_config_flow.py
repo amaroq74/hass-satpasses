@@ -3,9 +3,11 @@
 import json
 from pathlib import Path
 
+import probatio
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType, section
+from homeassistant.helpers import config_validation as cv
 
 from custom_components.satpasses.config_flow import parse_satellites
 from custom_components.satpasses.const import (
@@ -17,7 +19,7 @@ from custom_components.satpasses.const import (
     rotator_settings,
 )
 
-from .conftest import NEXT_PASS, START, setup_entry
+from .conftest import NEXT_PASS, START, make_entry, setup_entry
 
 TRANSLATIONS = (
     Path(__file__).parents[1] / "custom_components/satpasses/translations/en.json"
@@ -381,3 +383,33 @@ async def test_radios_without_rotator_have_core_entities(hass, mock_feeds):
     assert hass.states.get("select.satellite_passes_target") is not None
     assert hass.states.get("sensor.satellite_passes_tracked_satellite") is not None
     assert hass.states.get("switch.satellite_passes_auto_track") is None
+
+
+async def test_options_form_sends_saved_sections_to_the_frontend(hass, mock_feeds):
+    """The frontend fills a section from the section's own default, not its fields."""
+    rotator = {"host": "192.0.2.10", "port": 4533}
+    radios = {
+        **RADIOS,
+        "rx_host": "192.0.2.20",
+        "rx_port": 7356,
+        "tx_host": "192.0.2.21",
+        "signal_aos_los": True,
+        "default_offset": -1200,
+    }
+    entry = make_entry(rotator=rotator, radios=radios)
+    entry.add_to_hass(hass)  # not set up, so nothing connects
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    sent = {
+        field["name"]: field
+        for field in probatio.to_field_list(
+            result["data_schema"], custom_serializer=cv.custom_serializer
+        )
+    }
+    assert sent["rotator"]["default"] == rotator
+    assert sent["radios"]["default"] == radios
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"min_elevation": 45}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["rotator"] == rotator
+    assert entry.options["radios"] == radios
