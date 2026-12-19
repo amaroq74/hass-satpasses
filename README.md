@@ -167,6 +167,7 @@ on with the current position.
 | **Stop** button | Sends `S` to the rotator and turns Auto track off |
 | **Tracking state** | Off, Idle (no pass to follow), Waiting at AOS, Tracking or Disconnected |
 | **Tracked satellite** | The satellite whose pass is being followed or waited for, so you can see which one **Next pass** picked. Unknown when there is none |
+| **Tracked AOS** | When that pass starts, shown as a countdown. With **Target** on **Next pass** it matches the **Next pass** sensor; with one satellite chosen it counts down to that satellite's next pass. During the pass it shows how long ago AOS was, then moves on after LOS. The satellite, LOS, maximum elevation and AOS and LOS azimuths are attributes |
 | **Target azimuth**, **Target elevation** | Where the satellite is now, during a pass. Before the pass, the AOS position the antenna waits at. Shown even with Auto track off |
 | **Antenna azimuth**, **Antenna elevation** | Where the rotator says it is. Unavailable while Auto track is off |
 | **Rotator connected** | On while Home Assistant holds the connection |
@@ -183,6 +184,7 @@ entities:
   - switch.satellite_passes_auto_track
   - select.satellite_passes_target
   - sensor.satellite_passes_tracked_satellite
+  - sensor.satellite_passes_tracked_aos
   - sensor.satellite_passes_tracking_state
   - sensor.satellite_passes_target_azimuth
   - sensor.satellite_passes_target_elevation
@@ -308,6 +310,7 @@ entities:
   - switch.satellite_passes_link_rx_tx
   - select.satellite_passes_target
   - sensor.satellite_passes_tracked_satellite
+  - sensor.satellite_passes_tracked_aos
   - select.satellite_passes_transponder
   - number.satellite_passes_passband_position
   - number.satellite_passes_uplink_offset

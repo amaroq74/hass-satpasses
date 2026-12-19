@@ -36,6 +36,7 @@ async def async_setup_entry(
             TargetAzimuthSensor(entry, core),
             TargetElevationSensor(entry, core),
             TrackedSatelliteSensor(entry, core),
+            TrackedAosSensor(entry, core),
         ]
     if (tracker := entry.runtime_data.tracker) is not None:
         entities += [
@@ -143,6 +144,28 @@ class TrackedSatelliteSensor(CoreEntity, SensorEntity):
         """Return the satellite's name, or None with no target pass."""
         target = self._core.target_pass
         return None if target is None else target.satellite
+
+
+class TrackedAosSensor(CoreEntity, SensorEntity):
+    """AOS of the pass being followed or waited for: Next pass or the chosen one.
+
+    During the pass it keeps that pass's AOS; after LOS it moves on.
+    """
+
+    _attr_translation_key = "tracked_aos"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the target pass's AOS, or None with no target pass."""
+        target = self._core.target_pass
+        return None if target is None else target.aos
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the target pass: satellite, LOS, maximum elevation and azimuths."""
+        target = self._core.target_pass
+        return None if target is None else pass_as_dict(target)
 
 
 class _AngleSensor(SensorEntity):

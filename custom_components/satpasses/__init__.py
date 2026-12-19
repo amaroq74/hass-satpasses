@@ -38,6 +38,7 @@ CORE_KEYS = {
     "target_azimuth",
     "target_elevation",
     "tracked_satellite",
+    "tracked_aos",
     "sky_plot",
 }
 # The translation keys, and unique ID suffixes, of the tracker entities.
