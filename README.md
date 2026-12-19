@@ -238,7 +238,9 @@ only the NORAD ID is sent.
 - **Link RX/TX** on (the default) makes the TX follow the RX. Turn the RX dial
   and the position changes, and the TX follows. With it off the TX stays put
   when you turn the RX dial: the offset changes instead, so that the uplink
-  does not move. Turning the TX dial changes the offset directly.
+  does not move.
+- Turning the TX dial changes the offset, whether Link RX/TX is on or off, so
+  you can trim your uplink on the radio itself. The RX does not move.
 - Turn a radio's dial and Home Assistant reads it back each second and follows
   it (a turn of more than 50 Hz). It does not read the dials between passes.
   Each transponder remembers its own position, offset and CTCSS tone, also
