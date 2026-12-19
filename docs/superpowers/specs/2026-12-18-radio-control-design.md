@@ -161,18 +161,18 @@ Each second during a pass, with Radio control on:
 
 The dial is not read (steps 1 and 2 are skipped, and only a new baseline is
 taken) in the first second of a pass, and in the second after a reconnect, a
-transponder change, a mode change, or a new Passband position or Uplink
-offset set from Home Assistant **(call)**. So the saved spot always wins at
-the start of a pass, even if the owner tuned elsewhere between passes.
+transponder change, a change of target pass, a mode change, or a new Passband
+position or Uplink offset set from Home Assistant **(call)**.
 
 Linking again keeps the current `o`, so de-linked fine-tuning carries over.
 
-**Between passes**, with Radio control on: once the previous pass ends (or
-Radio control is turned on, the target or transponder changes, or the radios
-reconnect), tune both radios to the next pass's starting spot with the Doppler
-shift at its AOS, so the downlink is in the receiver's passband as the
-satellite rises. Dials are not read between passes **(call)**; the position
-and offset entities still work.
+**Between passes**, with Radio control on, both radios are read and set every
+second as during a pass, but with the Doppler shift at the next pass's AOS, so
+the downlink is in the receiver's passband as the satellite rises. A dial
+turned before AOS sets `p` or `o` for the coming pass. (Amended 2026-12-18 at
+the owner's request: the radios were first tuned once and left alone between
+passes. The owner turns Radio control off to use the radios for anything
+else.)
 
 **Start of a pass:** the radios start at the transponder's saved `p` and `o`
 (the last values used), or the defaults the first time: `p` = 0, `o` = the

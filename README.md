@@ -216,7 +216,10 @@ only the NORAD ID is sent.
 - **During a pass** it sets both dials once a second. The RX dial is the
   downlink at the satellite, shifted for the satellite's speed toward or away
   from you. The TX dial is the uplink, shifted the other way.
-- **Before a pass** the radios wait at the frequencies the pass will start on.
+- **Before a pass** the radios wait at the frequencies the pass will start on,
+  and are read and set every second just as during a pass. Turn a dial before
+  AOS to choose your spot for the pass. Turn Radio control off to use the
+  radios for anything else.
 - If you turn Radio control on in the middle of a pass, it joins the pass.
 - It sets each radio's mode (for example `USB` on the RX and `LSB` on the TX
   for an inverting linear transponder) when you turn Radio control on, when a
@@ -242,7 +245,7 @@ only the NORAD ID is sent.
 - Turning the TX dial changes the offset, whether Link RX/TX is on or off, so
   you can trim your uplink on the radio itself. The RX does not move.
 - Turn a radio's dial and Home Assistant reads it back each second and follows
-  it (a turn of more than 50 Hz). It does not read the dials between passes.
+  it (a turn of more than 50 Hz), in a pass or waiting for one.
   Each transponder remembers its own position, offset and CTCSS tone, also
   after a restart.
 - **CTCSS tone** is sent to the TX radio. Choose **None** for no tone. The

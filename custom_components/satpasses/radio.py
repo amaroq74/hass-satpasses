@@ -70,26 +70,6 @@ def radio_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, _STORAGE_VERSION, f"{DOMAIN}.{entry_id}.radio")
 
 
-@dataclass(frozen=True, slots=True)
-class _Pretune:
-    """What a radio was tuned for between passes."""
-
-    target: Pass
-    uuid: str
-    tuning: Tuning
-    tone: float | None
-
-    def covers(self, other: _Pretune | None) -> bool:
-        """Return whether other is the same tune; a re-predicted pass is the same."""
-        return (
-            other is not None
-            and same_pass(self.target, other.target)
-            and self.uuid == other.uuid
-            and self.tuning == other.tuning
-            and self.tone == other.tone
-        )
-
-
 @dataclass(slots=True)
 class _Radio:
     """One radio: its connection and what Home Assistant knows of its dial."""
@@ -101,7 +81,6 @@ class _Radio:
     rate: float = 0.0  # the range rate the baseline was tuned for
     fresh: bool = True  # take only a new baseline on the next tick
     sent: int | None = None  # the last frequency sent
-    pretuned: _Pretune | None = None  # what the between-pass tune was for
     configured: tuple[str, str | None] | None = None  # transponder, mode sent
     toned: tuple[str, float | None] | None = None  # transponder, tone sent
 
@@ -114,7 +93,6 @@ class _Plan:
     rate: float
     read_rx: bool
     read_tx: bool
-    pretune: _Pretune | None  # None during a pass
     signals: tuple[tuple[Literal["AOS", "LOS"], Pass | None], ...] = ()
 
 
@@ -151,6 +129,7 @@ class RadioController:
         self._stopped = False
         self._task: asyncio.Task[None] | None = None
         self._following: Pass | None = None  # the pass in progress last tick
+        self._target: Pass | None = None  # the target pass last tick
         self._rejecting: set[str] = set()
         self._delivered: Pass | None = None  # the pass RX was sent AOS for
         self._switching = asyncio.Lock()  # one turn on, turn off or stop at a time
@@ -489,10 +468,14 @@ class RadioController:
         ):
             self._mark_fresh()  # the saved spot wins at the start of a pass
         self._following = target if in_pass else None
+        if target is not None and (
+            self._target is None or not same_pass(self._target, target)
+        ):
+            self._mark_fresh()  # the dials were read for another pass
+        self._target = target
         for radio in (self._rx, self._tx):
             if radio.connection.take_reconnected():
                 radio.fresh = True
-                radio.pretuned = None
                 radio.configured = None
                 radio.toned = None
         if not self._enabled or self._stopped:
@@ -504,7 +487,7 @@ class RadioController:
         if plan is None:
             if not signals:
                 return
-            plan = _Plan(None, 0.0, False, False, None, signals)
+            plan = _Plan(None, 0.0, False, False, signals)
         else:
             plan = replace(plan, signals=signals)
             self._rx.fresh = False
@@ -526,20 +509,18 @@ class RadioController:
             if position is None:
                 return None
             rate = position.range_rate
-            pretune = None
         else:
+            # Below the horizon the radios wait on the frequencies of AOS, and
+            # are still read and set each second: a dial turned before AOS
+            # chooses the spot for the pass.
             if core.aos_range_rate is None:
                 return None  # not known yet for a new target pass
             rate = core.aos_range_rate
-            pretune = _Pretune(target, t.uuid, self._tuning_for(t), self.tone)
-            if pretune.covers(self._rx.pretuned) and pretune.covers(self._tx.pretuned):
-                return None
         return _Plan(
             transponder=t,
             rate=rate,
-            read_rx=in_pass and self._dial_readable(self._rx),
-            read_tx=in_pass and self._dial_readable(self._tx),
-            pretune=pretune,
+            read_rx=self._dial_readable(self._rx),
+            read_tx=self._dial_readable(self._tx),
         )
 
     def _signals_due(self) -> tuple[tuple[Literal["AOS", "LOS"], Pass | None], ...]:
@@ -568,9 +549,7 @@ class RadioController:
             if not radio.client.connected:
                 continue
             signals = plan.signals if radio is self._rx else ()
-            tune = plan.transponder is not None and not (
-                plan.pretune is not None and plan.pretune.covers(radio.pretuned)
-            )
+            tune = plan.transponder is not None
             if not signals and not tune:
                 continue
             try:
@@ -606,7 +585,6 @@ class RadioController:
             if uplink is None:  # a downlink-only transponder: nothing to send
                 radio.sent = None
                 radio.configured = None
-                radio.pretuned = plan.pretune
                 return
             hz = tx_dial(uplink, plan.rate)
         await self._async_configure(radio, t)
@@ -614,7 +592,6 @@ class RadioController:
             return  # the radio did not move, so its baseline still holds
         radio.sent = hz
         radio.rate = plan.rate
-        radio.pretuned = plan.pretune
         radio.baseline = await self._async_get(radio)
 
     async def _async_configure(self, radio: _Radio, t: Transponder) -> None:
@@ -760,7 +737,6 @@ class RadioController:
         for radio in (self._rx, self._tx):
             radio.baseline = None
             radio.sent = None
-            radio.pretuned = None
             radio.configured = None
             radio.toned = None
             radio.fresh = True
