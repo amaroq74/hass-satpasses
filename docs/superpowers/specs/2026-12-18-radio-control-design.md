@@ -134,8 +134,8 @@ From them:
   `p` (inverting), then + `o`
 - Except on a single-frequency transponder: uplink at satellite = uplink
   centre + `o`. A downlink correction never moves the uplink, linked or not;
-  the owner corrects the uplink with `o` (de-link and tune the TX dial, or set
-  Uplink offset).
+  the owner corrects the uplink with `o` (tune the TX dial, or set Uplink
+  offset).
 
 Each second during a pass, with Radio control on:
 
@@ -143,13 +143,15 @@ Each second during a pass, with Radio control on:
    more than a tolerance **(call: builder picks a value of tens of Hz;
    named constant)**, the owner turned the dial: undo Doppler with the
    current range rate and set `p` from it, clamped to the passband.
-2. If RX and TX are **de-linked**, read the TX frequency too. If it differs
-   from the TX baseline by more than the tolerance, set `o` so that the
-   uplink matches the dial. Also, while de-linked, a change of `p` from the
+2. Read the TX frequency too, linked or not. If it differs from the TX
+   baseline by more than the tolerance, set `o` so that the uplink matches
+   the dial; `p` does not change. Also, while de-linked, a change of `p` from the
    RX dial changes `o` so that the uplink at the satellite stays exactly
    where it was: by +Δp on an inverting transponder, −Δp on a non-inverting
    one.
-3. While **linked**, the TX dial is not read; Home Assistant's frequency wins.
+3. While **linked**, a change of `p` from the RX dial moves the uplink with
+   it and keeps `o`. (Amended 2026-12-18 at the owner's request: the TX dial
+   was first read only while de-linked.)
 4. Compute both frequencies for this second, apply Doppler, send `F` to each.
 5. Read each radio's frequency back right after its `F`; that reading is the
    radio's new baseline **(call)**. Comparing the dial with what the radio

@@ -122,7 +122,7 @@ async def test_tunes_every_second_with_doppler(
         rx = rx_dial(downlink_at(t, Tuning()), now_rate)
         tx = tx_dial(uplink_at(t, Tuning()), now_rate)
         assert rx_radio.commands == ["f", f"F {rx}", "f"]
-        assert tx_radio.commands == [f"F {tx}", "f"]  # linked: TX is not read
+        assert tx_radio.commands == ["f", f"F {tx}", "f"]
         assert radio.rx_hz == rx
         assert radio.tx_hz == tx
         rx_radio.commands.clear()
@@ -165,21 +165,37 @@ async def test_delinked_rx_dial_keeps_uplink(
     assert t.inverting
 
 
+async def test_tx_dial_sets_offset_when_linked(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio, item = await start(hass, rx_radio, tx_radio)
+    t = radio.transponder
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
+    assert radio.linked is True
+    tx_radio.frequency += 3_000
+    await advance(hass, freezer, item.aos + 3 * SECOND)
+    assert radio.tuning.position == 0
+    assert abs(radio.tuning.offset - 3_000) <= 2
+    # Linked, an RX turn still moves the TX, and the TX keeps its offset.
+    tx_radio.commands.clear()
+    rx_radio.frequency += 10_000
+    await advance(hass, freezer, item.aos + 4 * SECOND)
+    assert abs(radio.tuning.position - 10_000) <= 2
+    assert abs(radio.tuning.offset - 3_000) <= 2
+    (sent,) = sets(tx_radio)
+    expected = tx_dial(uplink_at(t, radio.tuning), rate(entry))
+    assert abs(int(sent.split()[1]) - expected) <= 2
+
+
 async def test_delinked_tx_dial_sets_offset(
     hass, freezer, radio_feeds, rx_radio, tx_radio
 ):
     _entry, radio, item = await start(hass, rx_radio, tx_radio)
-    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
-    tx_radio.frequency += 3_000
-    await advance(hass, freezer, item.aos + 3 * SECOND)
-    assert radio.tuning == Tuning()  # linked: Home Assistant's frequency wins
-    assert tx_radio.commands[0].startswith("F ")
     await radio.async_set_linked(False)
-    await advance(hass, freezer, item.aos + 4 * SECOND)
-    assert radio.tuning == Tuning()
+    await in_pass(hass, freezer, radio, rx_radio, tx_radio, item)
     tx_radio.commands.clear()
     tx_radio.frequency += 3_000
-    await advance(hass, freezer, item.aos + 5 * SECOND)
+    await advance(hass, freezer, item.aos + 3 * SECOND)
     assert tx_radio.commands[0] == "f"
     assert radio.tuning.position == 0
     assert abs(radio.tuning.offset - 3_000) <= 2

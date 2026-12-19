@@ -538,7 +538,7 @@ class RadioController:
             transponder=t,
             rate=rate,
             read_rx=in_pass and self._dial_readable(self._rx),
-            read_tx=in_pass and not self._linked and self._dial_readable(self._tx),
+            read_tx=in_pass and self._dial_readable(self._tx),
             pretune=pretune,
         )
 
