@@ -14,6 +14,8 @@ before each one starts.
 
 Requires Home Assistant 2026.10.4 or later.
 
+See the [project page](https://n6amq.com/sat-software/) for how I use it with my satellite rotator and radios.
+
 ## Install
 
 1. In HACS, open the menu and choose **Custom repositories**.
