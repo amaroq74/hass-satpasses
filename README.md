@@ -20,11 +20,13 @@ See the [project page](https://n6amq.com/sat-software/) for how I use it with my
 
 ## Install
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/amaroq74/hass-satpasses` with the type **Integration**.
-3. Download **Satellite Passes** and restart Home Assistant.
-4. Go to **Settings > Devices & services > Add integration** and choose
-   **Satellite Passes**.
+1. Open **Settings → Marketplace** (Home Assistant 2026.11 or newer) or
+   [HACS](https://hacs.xyz/) (older versions), search for **Satellite Passes**,
+   download it and restart Home Assistant.
+2. If it doesn't show up, open the menu there, choose **Custom repositories**,
+   add `https://github.com/amaroq74/hass-satpasses` with category
+   **Integration**, and search again.
+3. Go to **Settings → Devices & services → Add integration → Satellite Passes**.
 
 ## Settings
 
@@ -67,7 +69,7 @@ during setup, change the sensor's name to match.
 
 ## Alerts
 
-HACS does not install blueprints, so import this one once:
+The Marketplace (or HACS) does not install blueprints, so import this one once:
 
 [![Import the blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Famaroq74%2Fhass-satpasses%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fsatpasses%2Fpass_alert.yaml)
 
@@ -360,7 +362,7 @@ tunes your radios but never transmits (see Radio control above).
    `git tag v0.2.0 && git push origin v0.2.0`.
 
 The Release workflow checks that the tag matches the manifest and publishes a
-GitHub release. HACS then offers it as an update.
+GitHub release. The Marketplace (or HACS) then offers it as an update.
 
 ## License
 
