@@ -8,7 +8,9 @@ before each one starts.
   always at the 0° horizon, whatever minimum elevation you choose.
 - Each pass fires one event before AOS. A ready-made blueprint turns it into a
   speaker announcement, a phone notification or anything else.
-- An antenna rotator can follow each pass. This is optional.
+- Optionally, an antenna rotator can follow each pass, and a receiver and
+  transmitter can be tuned for Doppler shift. You need neither for pass lists
+  and alerts.
 - Passes are calculated on your own Home Assistant, so they keep working when
   the internet is down. No account or API key is needed.
 
@@ -136,6 +138,7 @@ before a pass, the event fires late, with the minutes that are really left.
 
 ## Antenna tracking
 
+This is optional.
 Home Assistant can point your antenna rotator at each pass. It needs a server
 that speaks the Hamlib `rotctld` protocol, such as `rotctld` itself. Set the
 **Rotator** section in the settings, for example host `192.0.2.10` and port
@@ -222,11 +225,13 @@ show_name: false
 
 ## Radio control
 
+This is optional.
 Home Assistant can tune a receiver and a transmitter through each pass,
 correcting for Doppler shift, much as Gpredict does. Each radio needs its own
 Hamlib `rigctld` server. Set the **RX host** and **TX host** (and the ports) in
 the settings, for example `192.0.2.20` and `192.0.2.21`, both on port `4532`.
-Both are needed. With either empty, none of the entities below exist. If both
+To use radio control you need both. With either empty, none of the entities
+below exist. If both
 servers run on one machine, give them different ports, because two servers
 cannot share one. For example `rigctld -m 1035 -t 4532` and
 `rigctld -m 1035 -t 4533`, with models and devices to match your radios.

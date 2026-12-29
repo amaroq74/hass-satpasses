@@ -1,6 +1,7 @@
 {
   "domain": "satpasses",
   "name": "Satellite Passes",
+  "categories": ["diy_makers"],
   "codeowners": ["@amaroq74"],
   "config_flow": true,
   "documentation": "https://github.com/amaroq74/hass-satpasses",
@@ -8,5 +9,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/amaroq74/hass-satpasses/issues",
   "requirements": ["skyfield==1.55"],
-  "version": "0.7.0"
+  "version": "0.7.1"
 }
