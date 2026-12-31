@@ -8,6 +8,6 @@
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/amaroq74/hass-satpasses/issues",
-  "requirements": ["skyfield==1.55"],
-  "version": "0.8.0"
+  "requirements": ["sgp4==2.27", "skyfield==1.55"],
+  "version": "0.8.1"
 }

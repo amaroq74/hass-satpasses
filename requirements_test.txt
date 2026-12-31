@@ -1,5 +1,6 @@
 pytest-homeassistant-custom-component==0.13.375
 # 10.0 removed habluetooth.util.recover_adapter, which the package above patches.
 habluetooth<10
+sgp4==2.27
 skyfield==1.55
 ruff
