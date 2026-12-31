@@ -171,6 +171,9 @@
       "uplink_frequency": {
         "name": "Uplink frequency"
       },
+      "qso_uplink": {
+        "name": "QSO uplink"
+      },
       "rx_frequency": {
         "name": "RX frequency"
       },

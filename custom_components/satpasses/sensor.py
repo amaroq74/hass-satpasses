@@ -49,6 +49,7 @@ async def async_setup_entry(
             RadioStateSensor(entry, radio),
             DownlinkFrequencySensor(entry, radio),
             UplinkFrequencySensor(entry, radio),
+            QsoUplinkSensor(entry, radio),
             RxFrequencySensor(entry, radio),
             TxFrequencySensor(entry, radio),
         ]
@@ -284,6 +285,21 @@ class UplinkFrequencySensor(_FrequencySensor):
     def native_value(self) -> float | None:
         """Return the uplink at the satellite."""
         return self._radio.uplink_hz
+
+
+class QsoUplinkSensor(_FrequencySensor):
+    """The transponder's nominal uplink, for logging contacts.
+
+    The middle of the uplink passband, without the position, offset or Doppler.
+    """
+
+    _attr_translation_key = "qso_uplink"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the nominal uplink, or None without an uplink."""
+        t = self._radio.transponder
+        return None if t is None else t.uplink_centre
 
 
 class RxFrequencySensor(_FrequencySensor):
