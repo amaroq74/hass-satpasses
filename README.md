@@ -305,6 +305,7 @@ middle of one. Receivers such as Gqrx use these to start and stop recording.
 | **Reset position**, **Reset offset** buttons | Back to the middle, and to the default offset |
 | **Radio state** | Off, Idle (no pass or transponder), Waiting at AOS, Tracking or Disconnected |
 | **Downlink frequency**, **Uplink frequency** | At the satellite, without Doppler |
+| **QSO uplink** | The transponder's nominal uplink, for your log: the middle of its uplink passband, without Doppler, passband position or uplink offset. It changes only with the transponder. Unknown when there is no uplink, as with a beacon |
 | **RX frequency**, **TX frequency** | The dial frequencies last sent, with Doppler |
 | **RX connected**, **TX connected** | On while Radio control is on and the connection is held |
 

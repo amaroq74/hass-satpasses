@@ -63,6 +63,7 @@ RADIO_KEYS = {
     "radio_state",
     "downlink_frequency",
     "uplink_frequency",
+    "qso_uplink",
     "rx_frequency",
     "tx_frequency",
     "rx_connected",

@@ -29,6 +29,7 @@ RESET_OFFSET = f"button.{P}reset_offset"
 STATE = f"sensor.{P}radio_state"
 DOWNLINK = f"sensor.{P}downlink_frequency"
 UPLINK = f"sensor.{P}uplink_frequency"
+QSO_UPLINK = f"sensor.{P}qso_uplink"
 RX_FREQ = f"sensor.{P}rx_frequency"
 TX_FREQ = f"sensor.{P}tx_frequency"
 RX_CONNECTED = f"binary_sensor.{P}rx_connected"
@@ -45,6 +46,7 @@ RADIO_ENTITIES = [
     STATE,
     DOWNLINK,
     UPLINK,
+    QSO_UPLINK,
     RX_FREQ,
     TX_FREQ,
     RX_CONNECTED,
@@ -230,6 +232,35 @@ async def test_frequency_sensors(hass, freezer, radio_feeds, rx_radio, tx_radio)
     await radio.async_set_position(2000)
     await hass.async_block_till_done()
     assert float(hass.states.get(DOWNLINK).state) == radio.downlink_hz
+
+
+async def test_qso_uplink_is_the_nominal_uplink(
+    hass, freezer, radio_feeds, rx_radio, tx_radio
+):
+    entry, radio = await start(hass, rx_radio, tx_radio, radios={"default_offset": 700})
+    nominal = radio.transponder.uplink_centre
+    state = hass.states.get(QSO_UPLINK)
+    assert state.attributes["device_class"] == "frequency"
+    assert state.attributes["unit_of_measurement"] == "Hz"
+    assert float(state.state) == nominal
+
+    # Position, offset and Doppler move the uplink and the dial, but not this.
+    item = next_target(entry, RS44)
+    await enable(hass, radio)
+    await radio.async_set_position(5000)
+    await radio.async_set_offset(-3000)
+    for second in range(1, 4):
+        await advance(hass, freezer, item.aos + second * SECOND)
+    assert float(hass.states.get(UPLINK).state) != nominal
+    assert float(hass.states.get(TX_FREQ).state) != nominal
+    assert float(hass.states.get(QSO_UPLINK).state) == nominal
+
+    # It follows the transponder, and a beacon has no uplink.
+    await call(hass, "select", "select_option", TRANSPONDER, option="Mode U - Beacon")
+    assert hass.states.get(QSO_UPLINK).state == STATE_UNKNOWN
+    await entry.runtime_data.core.async_set_target(SO50)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(QSO_UPLINK).state) == radio.transponder.uplink_centre
 
 
 async def test_radio_state_and_connected(hass, radio_feeds, rx_radio, tx_radio):
