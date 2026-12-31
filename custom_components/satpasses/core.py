@@ -175,8 +175,7 @@ class PassCore:
     @callback
     def _handle_timer(self, _now: datetime) -> None:
         """Run a tick, unless the previous one is still calculating."""
-        if self._tick_task is None or self._tick_task.done():
-            self.async_request_tick()
+        self.async_ensure_tick()
 
     @callback
     def async_request_tick(self) -> None:
@@ -189,6 +188,16 @@ class PassCore:
         self._tick_task = self._entry.async_create_task(
             self._hass, self._async_tick(), f"{DOMAIN} core tick"
         )
+
+    @callback
+    def async_ensure_tick(self) -> None:
+        """Run a tick now, unless one in progress will soon tell the followers.
+
+        For a follower that has just connected: the tick in progress has not
+        reached it yet, and a second one would send the same commands again.
+        """
+        if self._tick_task is None or self._tick_task.done():
+            self.async_request_tick()
 
     async def _async_tick(self) -> None:
         self._tick_again = True

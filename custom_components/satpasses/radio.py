@@ -705,7 +705,7 @@ class RadioController:
             and not self._stopped
             and (self._rx.connection.reconnected or self._tx.connection.reconnected)
         ):
-            self._core.async_request_tick()
+            self._core.async_ensure_tick()
         self._notify()
 
     async def _async_disconnect(self, signal_los: bool = False) -> None:
