@@ -366,7 +366,7 @@ class AntennaTracker:
         self._sent_aos = None
         self._last_readback = None
         self._notify()
-        self._core.async_request_tick()
+        self._core.async_ensure_tick()
 
     @callback
     def _connection_works(self) -> None:

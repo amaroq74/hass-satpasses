@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -237,6 +238,31 @@ async def test_resumes_after_reconnect(hass, freezer, mock_feeds, rotator):
     await advance(hass, freezer, item.aos + 11 * SECOND)
     assert tracker.state is TrackingState.DISCONNECTED
     sent = len(rotator.commands)
+    await advance(hass, freezer, item.aos + 16 * SECOND)
+    assert tracker.state is TrackingState.TRACKING
+    assert rotator.commands[sent:] == [
+        position_command(entry, item, item.aos + 16 * SECOND),
+        "p",
+    ]
+
+
+async def test_sends_once_after_reconnect_during_slow_tick(
+    hass, freezer, mock_feeds, rotator, monkeypatch
+):
+    """The connection opens while the position is still being calculated."""
+    entry, tracker = await setup_station(hass, rotator)
+    item = next_target(entry)
+    await enable(hass, tracker)
+    await advance(hass, freezer, item.aos + 10 * SECOND)
+    await rotator.drop()
+    await advance(hass, freezer, item.aos + 11 * SECOND)
+    sent = len(rotator.commands)
+
+    def slow_position_at(*args):
+        time.sleep(0.1)  # in the executor, longer than connecting and sending
+        return position_at(*args)
+
+    monkeypatch.setattr(core_module, "position_at", slow_position_at)
     await advance(hass, freezer, item.aos + 16 * SECOND)
     assert tracker.state is TrackingState.TRACKING
     assert rotator.commands[sent:] == [
